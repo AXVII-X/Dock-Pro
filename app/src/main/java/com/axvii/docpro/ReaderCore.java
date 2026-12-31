@@ -10,19 +10,21 @@ import org.xml.sax.helpers.DefaultHandler;
 
 /** Read-only, offline document preview. All untrusted text is escaped before rendering. */
 public final class ReaderCore {
-    private static final int XML_LIMIT=16*1024*1024, IMG_LIMIT=6*1024*1024;
-    private static final int MAX_HTML=16*1024*1024;
+    static final int XML_LIMIT=16*1024*1024, IMG_LIMIT=6*1024*1024;
+    static final int MAX_HTML=16*1024*1024;
     private ReaderCore() {}
     public static String escape(String s) {
         return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");
     }
     public static String format(String name, String mime) {
         String n=name.toLowerCase(Locale.ROOT);
-        for(String e:new String[]{"sdocx","sdoc","docx","doc","pdf","txt"}) if(n.endsWith("."+e))return e;
+        for(String e:new String[]{"sdocx","sdoc","docx","doc","pptx","ppt","pdf","txt"}) if(n.endsWith("."+e))return e;
         if(mime!=null) {
             switch(mime) {
                 case "application/pdf": return "pdf";
                 case "application/msword": return "doc";
+                case "application/vnd.ms-powerpoint": return "ppt";
+                case "application/vnd.openxmlformats-officedocument.presentationml.presentation": return "pptx";
                 case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": return "docx";
                 case "application/sdocx": case "application/x-sdocx": return "sdocx";
                 case "application/sdoc": case "application/x-sdoc": return "sdoc";
@@ -34,6 +36,8 @@ public final class ReaderCore {
     public static String read(File file,String format) throws Exception {
         switch(format) {
             case "docx": return docx(file);
+            case "pptx": return PresentationReader.pptx(file);
+            case "ppt": return PresentationReader.ppt(file);
             case "doc": return "<p class='notice'>Word 97–2003 text preview · original page layout is not preserved.</p>"+paragraphs(LegacyWord.read(file));
             case "sdoc": case "sdocx": return samsung(file);
             case "txt": try(InputStream in=new FileInputStream(file)) {return paragraphs(new String(bytes(in,XML_LIMIT),StandardCharsets.UTF_8));}
@@ -60,7 +64,7 @@ public final class ReaderCore {
         if(e==null||e.isDirectory()||e.getSize()>limit)throw new IOException("Missing or oversized document section.");
         try(InputStream in=z.getInputStream(e)){return bytes(in,limit);}
     }
-    private static void parse(byte[] data,DefaultHandler handler) throws Exception {
+    static void parse(byte[] data,DefaultHandler handler) throws Exception {
         SAXParserFactory f=SAXParserFactory.newInstance(); f.setNamespaceAware(true);
         for(String feature:new String[]{"http://xml.org/sax/features/external-general-entities","http://xml.org/sax/features/external-parameter-entities","http://apache.org/xml/features/nonvalidating/load-external-dtd"}) {
             try {f.setFeature(feature,false);} catch(Exception ignored){}
@@ -134,7 +138,7 @@ public final class ReaderCore {
             }catch(IOException ignored){}
         }
     }
-    private static boolean validImage(byte[] b,String mime) {
+    static boolean validImage(byte[] b,String mime) {
         if(b.length<12)return false;
         if(mime.equals("image/png"))return (b[0]&255)==137&&b[1]==80&&b[2]==78&&b[3]==71;
         if(mime.equals("image/jpeg"))return (b[0]&255)==255&&(b[1]&255)==216;

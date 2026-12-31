@@ -42,10 +42,10 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify ABI, alignment and APK signature
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Doc-Pro-v1.0-arm64-v8a.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Doc-Pro-v1.1-arm64-v8a.apk
           python3 - <<'PY'
           import zipfile, struct
-          apk='Doc-Pro-v1.0-arm64-v8a.apk'
+          apk='Doc-Pro-v1.1-arm64-v8a.apk'
           with zipfile.ZipFile(apk) as z:
               libs=[n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')]
               assert libs == ['lib/arm64-v8a/libdocpro_abi.so'], libs
@@ -60,21 +60,21 @@ jobs:
                       assert p[-1]>=16384, p
               print('Verified ARM64-only native library with 16 KB ELF alignment')
           PY
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 Doc-Pro-v1.0-arm64-v8a.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Doc-Pro-v1.0-arm64-v8a.apk
-          sha256sum Doc-Pro-v1.0-arm64-v8a.apk > Doc-Pro-v1.0-arm64-v8a.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 Doc-Pro-v1.1-arm64-v8a.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Doc-Pro-v1.1-arm64-v8a.apk
+          sha256sum Doc-Pro-v1.1-arm64-v8a.apk > Doc-Pro-v1.1-arm64-v8a.apk.sha256
       - uses: actions/upload-artifact@v6
         with:
-          name: Doc-Pro-1.0-ARM64-APK
+          name: Doc-Pro-1.1-ARM64-APK
           path: |
-            Doc-Pro-v1.0-arm64-v8a.apk
-            Doc-Pro-v1.0-arm64-v8a.apk.sha256
+            Doc-Pro-v1.1-arm64-v8a.apk
+            Doc-Pro-v1.1-arm64-v8a.apk.sha256
       - name: Publish public ARM64 APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v1.0 >/dev/null 2>&1; then
-            gh release create v1.0 --target "$GITHUB_SHA" --title "Doc Pro 1.0 (ARM64)" --notes "ARM64-v8a only. Debug-signed first preview. Samsung Notes support is experimental. Android device testing is pending."
+          if ! gh release view v1.1 >/dev/null 2>&1; then
+            gh release create v1.1 --target "$GITHUB_SHA" --title "Doc Pro 1.1 (ARM64)" --notes "Redesigned PDF toolbar with frosted glass styling, icon controls, page slider and quick page jump. Read-only PPTX slide text and image previews; experimental legacy PPT text extraction. PowerPoint layouts and animations are not reproduced. ARM64-v8a only. Debug-signed preview; Samsung Notes support is experimental. Android device testing is pending. A fresh install may be needed if the previous debug signature differs."
           fi
-          gh release upload v1.0 Doc-Pro-v1.0-arm64-v8a.apk Doc-Pro-v1.0-arm64-v8a.apk.sha256 --clobber
+          gh release upload v1.1 Doc-Pro-v1.1-arm64-v8a.apk Doc-Pro-v1.1-arm64-v8a.apk.sha256 --clobber

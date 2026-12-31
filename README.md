@@ -1,11 +1,13 @@
 # Doc Pro
-An original offline-first Android document reader, designed for Android. Version 1.0 (source project).
+An original offline-first Android document reader, designed for Android. Version 1.1 (source project).
 
 ## What it does
-- PDF: native Android PDF rendering, next/previous, swipe navigation when fitted, direct page jump, pinch/double-tap zoom, zoom buttons, zoom lock (retains zoom while paging), fit-to-page, optional inverted-page night mode, last opened page.
+- PDF: native Android PDF rendering, a frosted-glass toolbar with icon controls and a page slider, next/previous, swipe navigation when fitted, direct page jump, pinch/double-tap zoom, zoom buttons, zoom lock (retains zoom while paging), fit-to-page, optional inverted-page night mode, last opened page.
 - DOCX: read-only text, common bold/italic/underline runs, basic headings, table cells and separate embedded bitmap previews. The reading view does not reproduce Word's pagination, fonts or exact layout.
 - DOC: native Java text extraction from supported unencrypted Word 97–2003 OLE/CFB files. Formatting is not preserved.
 - Samsung Notes SDOC / SDOCX: **experimental** extraction of recognizable text from XML/text and conservative UTF-16 binary strings, with embedded bitmap previews. Not a faithful note renderer. Handwritten ink, precise objects, modern binary layouts and encrypted notes may not render. Real-device Samsung Notes samples are required for further compatibility testing. The application labels extracted material as a preview.
+- PPTX: offline slide-by-slide text and compatible embedded bitmap previews. Original layout, animations, transitions and charts are not faithfully rendered.
+- PPT: experimental legacy PowerPoint 97–2003 slide text extraction (no original layout or images).
 - TXT: UTF-8 reading view; Bengali text support for documents with extractable Unicode.
 - Modern blue/violet interface, system-default initial theme with a light/dark toggle, recent document library, file type filters, file name search and favourites.
 - Read-only file access via Android's document picker. No internet permission, advertising SDK, analytics SDK or all-files permission. The selected document is copied temporarily into the private app cache for reading and deleted on closing or next startup.
@@ -24,7 +26,7 @@ Requires JDK 17, Android SDK 35, Android NDK 27.3.13750724 and Gradle 8.11.1; An
 ### GitHub Actions (no local Android Studio required)
 1. Create a repository (private is fine). Upload the project contents so that `settings.gradle` and `.github/workflows/build-apk.yml` sit at the repository root, not inside an extra folder. On a PC, Git can upload hidden directories.
 2. Open the repository's Actions tab, select **Build Doc Pro**, and run the workflow. A push to the main branch also starts the workflow.
-3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.0-ARM64-APK**. Unzip the artifact to get the ARM64-v8a debug APK, or download it from the published GitHub Release after CI succeeds.
+3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.1-ARM64-APK**. Unzip the artifact to get the ARM64-v8a debug APK, or download it from the published GitHub Release after CI succeeds.
 4. Allow Android installation from the app that opens the APK if prompted. Disable that permission afterward if you don't usually sideload.
 5. For a production release or stable updates, build a release APK signed with your own protected signing key; do not distribute credentials. Debug signing generated on a new CI runner may not match earlier debug builds, so later debug APKs can require reinstalling.
 

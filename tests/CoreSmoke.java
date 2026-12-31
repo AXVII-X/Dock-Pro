@@ -1,5 +1,10 @@
 import com.axvii.docpro.ReaderCore;
-import java.io.File;
+import java.io.*;
+import java.nio.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Base64;
+import java.util.zip.*;
 public class CoreSmoke {
   static void require(boolean value,String message){if(!value)throw new AssertionError(message);}
   public static void main(String[] args)throws Exception{
@@ -15,6 +20,53 @@ public class CoreSmoke {
     boolean rejected=false;
     try{ReaderCore.read(new File(d,"bad.docx"),"docx");}catch(Exception e){rejected=true;}
     require(rejected,"DTD rejection");
-    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, TXT, DTD rejection.");
+    require(ReaderCore.format("example.PPTX",null).equals("pptx"),"PPTX filename");
+    require(ReaderCore.format("unknown","application/vnd.ms-powerpoint").equals("ppt"),"PPT MIME");
+    presentations();
+    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, PPT/PPTX slide previews, TXT, DTD rejection.");
+  }
+  static void zip(ZipOutputStream out,String name,String data)throws IOException{
+    out.putNextEntry(new ZipEntry(name));out.write(data.getBytes(StandardCharsets.UTF_8));out.closeEntry();
+  }
+  static byte[] record(int flags,int type,byte[] body){
+    return ByteBuffer.allocate(8+body.length).order(ByteOrder.LITTLE_ENDIAN)
+      .putShort((short)flags).putShort((short)type).putInt(body.length).put(body).array();
+  }
+  static byte[] concat(byte[]... arrays)throws IOException{
+    ByteArrayOutputStream out=new ByteArrayOutputStream();for(byte[] a:arrays)out.write(a);return out.toByteArray();
+  }
+  static void directory(ByteBuffer b,int pos,String name,int type,int start,int size){
+    byte[] n=(name+"\0").getBytes(StandardCharsets.UTF_16LE);b.position(pos);b.put(n);
+    b.putShort(pos+64,(short)n.length);b.put(pos+66,(byte)type);b.putInt(pos+116,start);b.putInt(pos+120,size);
+  }
+  static void presentations()throws Exception{
+    File x=File.createTempFile("docpro-smoke-", ".pptx"), p=File.createTempFile("docpro-smoke-", ".ppt");
+    try{
+      String rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+      String pres="http://schemas.openxmlformats.org/presentationml/2006/main",draw="http://schemas.openxmlformats.org/drawingml/2006/main";
+      try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(x))){
+        zip(out,"ppt/presentation.xml","<p:presentation xmlns:p='"+pres+"' xmlns:r='"+rel+"'><p:sldIdLst><p:sldId id='260' r:id='r2'/><p:sldId id='261' r:id='r1'/></p:sldIdLst></p:presentation>");
+        zip(out,"ppt/_rels/presentation.xml.rels","<Relationships><Relationship Id='r1' Target='slides/slide1.xml'/><Relationship Id='r2' Target='slides/slide2.xml'/></Relationships>");
+        zip(out,"ppt/slides/slide1.xml","<p:sld xmlns:p='"+pres+"' xmlns:a='"+draw+"'><a:p><a:t>Second &lt;safe&gt;</a:t></a:p></p:sld>");
+        zip(out,"ppt/slides/slide2.xml","<p:sld xmlns:p='"+pres+"' xmlns:a='"+draw+"' xmlns:r='"+rel+"'><a:p><a:t>First বাংলা</a:t></a:p><a:blip r:embed='img'/><a:blip r:embed='ext'/></p:sld>");
+        zip(out,"ppt/slides/_rels/slide2.xml.rels","<Relationships><Relationship Id='img' Target='../media/pic.png'/><Relationship Id='ext' Target='https://example.invalid/img.png' TargetMode='External'/></Relationships>");
+        out.putNextEntry(new ZipEntry("ppt/media/pic.png"));out.write(Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR9sAAAAASUVORK5CYII="));out.closeEntry();
+      }
+      String html=ReaderCore.read(x,"pptx");
+      require(html.contains("Slide 1")&&html.contains("Slide 2")&&html.contains("First বাংলা")&&html.contains("Second &lt;safe&gt;")&&html.indexOf("First")<html.indexOf("Second")&&html.contains("data:image/png;base64,")&&!html.contains("example.invalid"),"PPTX order, text, image and external link exclusion");
+      byte[] persist=record(0,1011,new byte[20]);
+      byte[] list=record(15,4080,concat(persist,record(0,4000,"Legacy বাংলা slide".getBytes(StandardCharsets.UTF_16LE)),persist,record(0,4008,"Second slide".getBytes(StandardCharsets.US_ASCII))));
+      byte[] data=record(15,1000,list);
+      ByteBuffer b=ByteBuffer.allocate(11*512).order(ByteOrder.LITTLE_ENDIAN);
+      b.put(new byte[]{(byte)0xd0,(byte)0xcf,0x11,(byte)0xe0,(byte)0xa1,(byte)0xb1,0x1a,(byte)0xe1});
+      b.putShort(30,(short)9);b.putShort(32,(short)6);b.putInt(44,1);b.putInt(48,1);b.putInt(56,4096);b.putInt(60,-2);b.putInt(68,-2);b.putInt(72,0);
+      for(int i=0;i<109;i++)b.putInt(76+4*i,-1);b.putInt(76,0);
+      for(int i=0;i<128;i++)b.putInt(512+4*i,-1);
+      b.putInt(512,-3);b.putInt(516,-2);for(int i=2;i<9;i++)b.putInt(512+4*i,i+1);b.putInt(512+4*9,-2);
+      directory(b,1024,"Root Entry",5,-2,0);directory(b,1152,"PowerPoint Document",2,2,4096);
+      b.position(1536);b.put(data);Files.write(p.toPath(),b.array());
+      html=ReaderCore.read(p,"ppt");
+      require(html.contains("Legacy বাংলা slide")&&html.contains("Second slide")&&html.contains("Slide 2"),"PPT legacy slide text");
+    }finally{x.delete();p.delete();}
   }
 }

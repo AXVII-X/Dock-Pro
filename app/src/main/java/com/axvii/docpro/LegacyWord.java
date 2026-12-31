@@ -38,11 +38,11 @@ final class LegacyWord {
         return out.toString().replace('\r','\n').replace('\u0007','\t').replace('\u000b','\n').replaceAll("[\\x00-\\x08\\x0C\\x0E-\\x1F]","");
     }
     private static final class Entry {String name;int type,start,size;Entry(String n,int t,int s,int l){name=n;type=t;start=s;size=l;}}
-    private static final class Cfb {
+    static final class Cfb {
         byte[] d;int sec,mini,cutoff;int[] fat,mfat;byte[] miniStream;List<Entry> entries=new ArrayList<>();
         Cfb(byte[] d)throws IOException{
             this.d=d;range(d,0,512);byte[] magic={(byte)0xd0,(byte)0xcf,0x11,(byte)0xe0,(byte)0xa1,(byte)0xb1,0x1a,(byte)0xe1};
-            for(int i=0;i<8;i++)if(d[i]!=magic[i])throw new IOException("Not a Word 97–2003 compound document.");
+            for(int i=0;i<8;i++)if(d[i]!=magic[i])throw new IOException("Not a supported OLE compound document.");
             int shift=u16(d,30),ms=u16(d,32);if((shift!=9&&shift!=12)||ms!=6)throw new IOException("Unsupported compound document.");
             sec=1<<shift;mini=1<<ms;cutoff=i32(d,56);
             int fatCount=i32(d,44);if(fatCount<1||fatCount>LIMIT/sec)throw new IOException("Invalid sector table.");
@@ -79,6 +79,6 @@ final class LegacyWord {
             }
             if(size>=0&&o.size()!=size)throw new IOException("Truncated compound stream.");return o.toByteArray();
         }
-        byte[] stream(String n)throws IOException{for(Entry e:entries)if(e.type==2&&e.name.equals(n)){boolean small=e.size<cutoff;return chain(e.start,small?mfat:fat,small,e.size);}throw new IOException("Required Word stream missing.");}
+        byte[] stream(String n)throws IOException{for(Entry e:entries)if(e.type==2&&e.name.equals(n)){boolean small=e.size<cutoff;return chain(e.start,small?mfat:fat,small,e.size);}throw new IOException("Required compound document stream missing.");}
     }
 }
