@@ -157,7 +157,21 @@ public final class MainActivity extends Activity {
     private TextView control(String label,boolean selected,Runnable r){
         TextView b=text(label,14,selected?accent:ink,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(48));padding(b,13,9,13,9);b.setBackground(shape(selected?accentSoft:surface2,15));b.setOnClickListener(v->r.run());b.setClickable(true);b.setFocusable(true);return b;
     }
-    private void addControl(LinearLayout bar,TextView b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(dp(3),0,dp(3),0);bar.addView(b,p);}
+    private View searchIcon(boolean selected,String description,Runnable action){
+        View glyph=new View(this){
+            private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){
+                super.onDraw(c);
+                float d=dp(25),x=(getWidth()-d)/2f,y=(getHeight()-d)/2f;
+                c.save();c.translate(x,y);c.scale(d/24f,d/24f);
+                paint.setColor(selected?accent:ink);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2f);paint.setStrokeCap(Paint.Cap.ROUND);
+                c.drawCircle(10.3f,10.3f,6.3f,paint);c.drawLine(15f,15f,21f,21f,paint);c.restore();
+            }
+            @Override public CharSequence getAccessibilityClassName(){return android.widget.Button.class.getName();}
+        };
+        glyph.setContentDescription(description);glyph.setBackground(glassTile(selected));glyph.setMinimumHeight(dp(48));glyph.setMinimumWidth(dp(48));glyph.setFocusable(true);glyph.setOnClickListener(v->action.run());return glyph;
+    }
+    private void addControl(LinearLayout bar,View b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(dp(3),0,dp(3),0);bar.addView(b,p);}
     private void layout(){
         root=column();root.setBackgroundColor(bg);
         // Target 37 edge-to-edge: keep controls inside safe system-bar insets.
@@ -445,7 +459,7 @@ public final class MainActivity extends Activity {
         LinearLayout head=row();padding(head,10,8,10,8);head.addView(control("‹",false,this::returnHome));
         LinearLayout titleCol=column();padding(titleCol,10,0,4,0);titleLabel=text(currentName,16,ink,true);titleLabel.setSingleLine();titleLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);titleCol.addView(titleLabel);titleCol.addView(text(currentFormat.toUpperCase(Locale.ROOT)+"  ·  Read only",12,muted,false));head.addView(titleCol,new LinearLayout.LayoutParams(0,-2,1));
         if(currentFormat.equals("pdf")){
-            TextView searchButton=control("Find",false,this::togglePdfSearch);searchButton.setTextSize(14);searchButton.setContentDescription("Find in PDF");head.addView(searchButton,new LinearLayout.LayoutParams(dp(68),dp(48)));
+            head.addView(searchIcon(false,"Search in PDF",this::togglePdfSearch),new LinearLayout.LayoutParams(dp(48),dp(48)));
         }
         head.addView(control("⋯",false,this::readerMenu));root.addView(head);
         if(currentFormat.equals("pdf"))buildPdfSearchPanel();
@@ -461,7 +475,7 @@ public final class MainActivity extends Activity {
             toolbar.setModes(zoomLock,pdfNight);
             bottom.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));root.addView(bottom);
         }else{
-            LinearLayout bottom=row();padding(bottom,10,7,10,9);addControl(bottom,control("Find",false,this::findInText));addControl(bottom,control("A−",false,()->font(-10)));addControl(bottom,control("A+",false,()->font(10)));root.addView(bottom);
+            LinearLayout bottom=row();padding(bottom,10,7,10,9);bottom.addView(searchIcon(false,"Search in document",this::findInText),new LinearLayout.LayoutParams(dp(48),dp(48)));addControl(bottom,control("A−",false,()->font(-10)));addControl(bottom,control("A+",false,()->font(10)));root.addView(bottom);
         }
     }
     private void renderPage(){
@@ -500,15 +514,25 @@ public final class MainActivity extends Activity {
     private void buildPdfSearchPanel(){
         pdfSearchPanel=column();padding(pdfSearchPanel,10,4,10,8);pdfSearchPanel.setBackground(glassTile(false));
         LinearLayout inputRow=row();
-        pdfSearchInput=new EditText(this);pdfSearchInput.setSingleLine(true);pdfSearchInput.setTextColor(ink);pdfSearchInput.setHintTextColor(muted);pdfSearchInput.setHint("Find in PDF");pdfSearchInput.setTextSize(15);
+        pdfSearchInput=new EditText(this);pdfSearchInput.setSingleLine(true);pdfSearchInput.setTextColor(ink);pdfSearchInput.setHintTextColor(muted);pdfSearchInput.setHint("Search name, number…");pdfSearchInput.setTextSize(15);
         pdfSearchInput.setBackground(outlined(surface,14));padding(pdfSearchInput,12,4,12,4);
         pdfSearchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        pdfSearchInput.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){startPdfSearch();return true;}return false;});
-        inputRow.addView(pdfSearchInput,new LinearLayout.LayoutParams(0,dp(48),1));addControl(inputRow,control("Find",true,this::startPdfSearch));addControl(inputRow,control("×",false,this::closePdfSearch));pdfSearchPanel.addView(inputRow);
-        LinearLayout results=row();pdfSearchStatus=text("Enter a keyword",12,muted,false);padding(pdfSearchStatus,4,0,4,0);results.addView(pdfSearchStatus,new LinearLayout.LayoutParams(0,-2,1));
+        pdfSearchInput.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH||(event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN)){startPdfSearch();return true;}return false;});
+        inputRow.addView(pdfSearchInput,new LinearLayout.LayoutParams(0,dp(48),1));
+        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(dp(48),dp(48));searchParams.setMargins(dp(5),0,dp(2),0);inputRow.addView(searchIcon(true,"Search",this::startPdfSearch),searchParams);
+        addControl(inputRow,control("×",false,this::closePdfSearch));pdfSearchPanel.addView(inputRow);
+        LinearLayout results=row();pdfSearchStatus=text("Search the entire PDF",12,muted,false);padding(pdfSearchStatus,4,0,4,0);results.addView(pdfSearchStatus,new LinearLayout.LayoutParams(0,-2,1));
         pdfSearchPrev=control("‹",false,()->stepPdfHit(-1));pdfSearchPrev.setContentDescription("Previous search result");results.addView(pdfSearchPrev,new LinearLayout.LayoutParams(dp(48),dp(48)));
         pdfSearchNext=control("›",false,()->stepPdfHit(1));pdfSearchNext.setContentDescription("Next search result");results.addView(pdfSearchNext,new LinearLayout.LayoutParams(dp(48),dp(48)));
         pdfSearchPanel.addView(results);pdfSearchPanel.setVisibility(View.GONE);root.addView(pdfSearchPanel);
+        pdfSearchInput.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){
+                searchGeneration++;pdfHits=Collections.emptyList();activeHit=-1;pdfSearchLimited=false;updatePdfHighlights();
+                if(pdfSearchStatus!=null)pdfSearchStatus.setText(s.toString().trim().isEmpty()?"Search the entire PDF":"Tap search or press Search");
+            }
+            public void afterTextChanged(Editable e){}
+        });
     }
     private void togglePdfSearch(){
         if(pdfSearchPanel==null)return;
@@ -518,7 +542,7 @@ public final class MainActivity extends Activity {
     }
     private void closePdfSearch(){
         searchGeneration++;pdfHits=Collections.emptyList();activeHit=-1;pdfSearchLimited=false;
-        if(pdfSearchPanel!=null){pdfSearchPanel.setVisibility(View.GONE);((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pdfSearchInput.getWindowToken(),0);pdfSearchInput.setText("");pdfSearchStatus.setText("Enter a keyword");}
+        if(pdfSearchPanel!=null){pdfSearchPanel.setVisibility(View.GONE);((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pdfSearchInput.getWindowToken(),0);pdfSearchInput.setText("");pdfSearchStatus.setText("Search the entire PDF");}
         updatePdfHighlights();
     }
     private void startPdfSearch(){
@@ -534,7 +558,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(token!=searchGeneration||currentFile!=file||!reading||disposed)return;
                     pdfHits=found.hits;pdfSearchLimited=found.limited;
-                    if(pdfHits.isEmpty()){pdfSearchStatus.setText("No matches · scanned pages need OCR");return;}
+                    if(pdfHits.isEmpty()){pdfSearchStatus.setText("No text matches · scanned PDFs need OCR");return;}
                     activeHit=0;for(int i=0;i<pdfHits.size();i++)if(pdfHits.get(i).page>=page){activeHit=i;break;}
                     showPdfHit();
                 });

@@ -1,5 +1,10 @@
 # Doc Pro
-An original offline-first Android document reader, designed for Android. Version 1.4.1 (source project).
+An original offline-first Android document reader, designed for Android. Version 1.4.2 (source project).
+
+## What's new in 1.4.2
+- Magnifying-glass Search icon instead of the text Find button in the viewer; search via the keyboard or in-panel icon.
+- Full-document search for extractable names, numbers, IDs and keywords. The normalization engine handles case, Unicode presentation forms, whitespace, English/Bengali digits and formatted digit sequences such as 123-456.
+- Combines native search bounds with normalized PDF text extraction; some non-native highlight bounds are approximate. Image-only and scanned PDFs still need OCR, which is not included.
 
 ## What's new in 1.4.1
 - Android 17 target (API 37); Android 8.0+ minimum retained.
@@ -40,7 +45,7 @@ Requires JDK 17, Android SDK 37, Android NDK 27.3.13750724 and Gradle 9.3.1; And
 ### GitHub Actions (no local Android Studio required)
 1. Create a repository (private is fine). Upload the project contents so that `settings.gradle` and `.github/workflows/build-apk.yml` sit at the repository root, not inside an extra folder. On a PC, Git can upload hidden directories.
 2. Open the repository's Actions tab, select **Build Doc Pro**, and run the workflow. A push to the main branch also starts the workflow.
-3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.4.1-ARM-APKs**. Unzip it to get the separate ARM64-v8a and armeabi-v7a debug APKs, or download it from the published GitHub Release after CI succeeds.
+3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.4.2-ARM-APKs**. Unzip it to get the separate ARM64-v8a and armeabi-v7a debug APKs, or download it from the published GitHub Release after CI succeeds.
 4. Allow Android installation from the app that opens the APK if prompted. Disable that permission afterward if you don't usually sideload.
 5. For distribution on Google Play, build a signed release Android App Bundle with both ARM ABIs; use your own protected upload key; do not distribute credentials. Debug signing generated on a new CI runner may not match earlier debug builds, so later debug APKs can require reinstalling.
 
