@@ -23,7 +23,8 @@ public class CoreSmoke {
     require(ReaderCore.format("example.PPTX",null).equals("pptx"),"PPTX filename");
     require(ReaderCore.format("unknown","application/vnd.ms-powerpoint").equals("ppt"),"PPT MIME");
     presentations();
-    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, PPT/PPTX slide previews, TXT, DTD rejection.");
+    spreadsheets();
+    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, PPT/PPTX slide previews, XLSX worksheets, TXT, DTD rejection.");
   }
   static void zip(ZipOutputStream out,String name,String data)throws IOException{
     out.putNextEntry(new ZipEntry(name));out.write(data.getBytes(StandardCharsets.UTF_8));out.closeEntry();
@@ -68,5 +69,26 @@ public class CoreSmoke {
       html=ReaderCore.read(p,"ppt");
       require(html.contains("Legacy বাংলা slide")&&html.contains("Second slide")&&html.contains("Slide 2"),"PPT legacy slide text");
     }finally{x.delete();p.delete();}
+  }
+  static void spreadsheets()throws Exception{
+    require(ReaderCore.format("Bengali.XLSX",null).equals("xlsx"),"XLSX extension");
+    require(ReaderCore.format("unknown","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").equals("xlsx"),"XLSX MIME");
+    File x=File.createTempFile("docpro-test-", ".xlsx");
+    try{
+      String ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+      String rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+      try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(x))){
+        zip(out,"xl/workbook.xml","<workbook xmlns='"+ns+"' xmlns:r='"+rel+"'><sheets><sheet name='ব্যয়ের তালিকা &amp; আয়' sheetId='1' r:id='r2'/><sheet name='Summary' sheetId='2' r:id='r1'/></sheets></workbook>");
+        zip(out,"xl/_rels/workbook.xml.rels","<Relationships><Relationship Id='r1' Target='worksheets/sheet1.xml'/><Relationship Id='r2' Target='worksheets/sheet2.xml'/></Relationships>");
+        zip(out,"xl/sharedStrings.xml","<sst xmlns='"+ns+"'><si><t>বাংলা &lt;safe&gt;</t></si><si><r><t>Rich </t></r><r><t>text</t></r></si></sst>");
+        zip(out,"xl/styles.xml","<styleSheet xmlns='"+ns+"'><cellXfs count='3'><xf numFmtId='0'/><xf numFmtId='10'/><xf numFmtId='14'/></cellXfs></styleSheet>");
+        zip(out,"xl/worksheets/sheet2.xml","<worksheet xmlns='"+ns+"'><sheetData><row r='3'><c r='A3' t='s'><v>0</v></c><c r='C3' t='inlineStr'><is><t>&lt;script&gt;</t></is></c><c r='D3' s='1'><v>0.25</v></c><c r='E3' s='2'><v>45292</v></c><c r='F3' t='b'><v>1</v></c><c r='G3'><f>2+3</f><v>5</v></c><c r='H3'><f>SUM(A3:G3)</f></c><c r='I3' t='s'><v>1</v></c></row></sheetData></worksheet>");
+        zip(out,"xl/worksheets/sheet1.xml","<worksheet xmlns='"+ns+"'><sheetData><row r='1'><c r='B1'><v>42.5</v></c></row></sheetData></worksheet>");
+      }
+      String html=ReaderCore.read(x,"xlsx");
+      require(html.contains("ব্যয়ের তালিকা &amp; আয়")&&html.contains("Summary")&&html.indexOf("ব্যয়ের তালিকা")<html.indexOf("Summary"),"XLSX sheet order and names");
+      require(html.contains("বাংলা &lt;safe&gt;")&&html.contains("&lt;script&gt;")&&html.contains("Rich text")&&html.contains("25.00%")&&html.contains("2024-01-01")&&html.contains("TRUE")&&html.contains(">5</td>")&&html.contains("=SUM(A3:G3)")&&html.contains("42.5"),"XLSX shared/inline strings, safe text, numbers, percentages, dates, booleans and formulas");
+      require(html.contains("<th>B</th>")&&html.contains("<th class='rownum'>3</th>")&&html.contains("<td></td>"),"XLSX row/column headers and sparse cell positions");
+    }finally{x.delete();}
   }
 }

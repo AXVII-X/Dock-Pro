@@ -3,9 +3,12 @@ package com.axvii.docpro;
 import android.app.*;
 import android.content.*;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
@@ -58,6 +61,37 @@ public final class MainActivity extends Activity {
     }
     private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private GradientDrawable outlined(int color,int radius){GradientDrawable d=shape(color,radius);d.setStroke(dp(1),border);return d;}
+    private Drawable glassTile(boolean selected){
+        int[] colors=dark?(selected?new int[]{0xe04c568b,0xe32e385e}:new int[]{0xd93b4359,0xee222839})
+                         :(selected?new int[]{0xffffffff,0xffdce4ff}:new int[]{0xffffffff,0xffeaf0fb});
+        GradientDrawable panel=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
+        panel.setCornerRadius(dp(18));
+        panel.setStroke(dp(1),selected?(dark?0xff8c9fff:0xff8093e9):(dark?0x55c6d5ff:0xffd4dff4));
+        GradientDrawable mask=shape(Color.WHITE,18);
+        return new RippleDrawable(ColorStateList.valueOf(dark?0x33e0e6ff:0x337080cc),panel,mask);
+    }
+    private LinearLayout formatTile(String label){
+        boolean selected=kindFilter.equalsIgnoreCase(label);
+        int count=0;for(Item item:items)if(item.kind.equalsIgnoreCase(label))count++;
+        LinearLayout tile=column();tile.setGravity(Gravity.CENTER);padding(tile,3,5,3,5);
+        tile.setBackground(glassTile(selected));tile.setSelected(selected);tile.setElevation(dp(1));
+        TextView name=text(label,15,selected?accent:ink,true);name.setGravity(Gravity.CENTER);name.setSingleLine(true);
+        TextView saved=text(count+" recent",11,muted,false);saved.setGravity(Gravity.CENTER);saved.setSingleLine(true);
+        tile.addView(name);tile.addView(saved);
+        tile.setContentDescription(label+", "+count+" recent documents");
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        saved.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.setFocusable(true);tile.setOnClickListener(v->{kindFilter=label;showHome();});
+        return tile;
+    }
+    private int formatColor(String kind){
+        if(kind.equals("pdf"))return 0xffb84355;
+        if(kind.startsWith("sdoc"))return 0xffbd7928;
+        if(kind.startsWith("ppt"))return 0xffc45f35;
+        if(kind.equals("xlsx"))return 0xff22845b;
+        if(kind.startsWith("doc"))return 0xff3668c9;
+        return 0xff5260ba;
+    }
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     private TextView text(String s,int sp,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(sp);t.setFontFeatureSettings("kern");if(bold)t.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));return t;}
@@ -102,15 +136,33 @@ public final class MainActivity extends Activity {
         LinearLayout headings=column();padding(headings,12,0,0,0);headings.addView(text("Doc Pro",26,ink,true));headings.addView(text("Your documents",13,muted,false));
         header.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
         TextView mode=control(dark?"Light":"Dark",false,()->{dark=!dark;prefs.edit().putBoolean("dark",dark).apply();showHome();});header.addView(mode);root.addView(header);
-        LinearLayout main=column();padding(main,20,4,20,0);root.addView(main,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView library=new ScrollView(this);library.setFillViewport(true);library.setVerticalScrollBarEnabled(false);
+        LinearLayout main=column();padding(main,20,4,20,14);library.addView(main,new ScrollView.LayoutParams(-1,-2));root.addView(library,new LinearLayout.LayoutParams(-1,0,1));
         TextView open=text("＋   Open a document",17,0xffffffff,true);open.setGravity(Gravity.CENTER);open.setBackground(shape(0xff4559dc,20));padding(open,14,20,14,20);open.setOnClickListener(v->pick());main.addView(open,new LinearLayout.LayoutParams(-1,dp(62)));
         gap(main,14);EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(ink);search.setHintTextColor(muted);search.setHint("Search recent documents");search.setBackground(outlined(surface,17));padding(search,16,6,16,6);search.setText(query);main.addView(search,new LinearLayout.LayoutParams(-1,dp(54)));
         gap(main,12);
-        HorizontalScrollView filterScroll=new HorizontalScrollView(this);filterScroll.setHorizontalScrollBarEnabled(false);LinearLayout filters=row();
-        for(String k:new String[]{"All","PDF","Word","Slides","Notes","TXT"})addControl(filters,control(k,kindFilter.equals(k),()->{kindFilter=k;showHome();}));filterScroll.addView(filters);main.addView(filterScroll);
-        gap(main,12);
-        LinearLayout section=row();TextView title=text(onlyFavorites?"Favourites":"Recent documents",19,ink,true);section.addView(title,new LinearLayout.LayoutParams(0,-2,1));TextView star=control(onlyFavorites?"All recent":"Favourites",onlyFavorites,()->{onlyFavorites=!onlyFavorites;showHome();});section.addView(star);main.addView(section);
-        ScrollView sv=new ScrollView(this);sv.setFillViewport(true);sv.setClipToPadding(false);list=column();gap(list,10);sv.addView(list);main.addView(sv,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout formatHead=row();TextView formatTitle=text("File formats",18,ink,true);
+        formatHead.addView(formatTitle,new LinearLayout.LayoutParams(0,-2,1));
+        TextView all=control("All files",kindFilter.equals("All"),()->{kindFilter="All";showHome();});
+        all.setMinHeight(dp(40));all.setBackground(glassTile(kindFilter.equals("All")));formatHead.addView(all);
+        main.addView(formatHead);gap(main,8);
+        String[][] formats={{"PDF","DOC","DOCX"},{"PPT","PPTX","XLSX"},{"SDOC","SDOCX","TXT"}};
+        for(String[] group:formats){
+            LinearLayout strip=row();strip.setClipChildren(false);strip.setClipToPadding(false);
+            for(int j=0;j<group.length;j++){
+                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,dp(58),1);
+                if(j>0)tp.leftMargin=dp(8);
+                strip.addView(formatTile(group[j]),tp);
+            }
+            main.addView(strip,new LinearLayout.LayoutParams(-1,-2));gap(main,8);
+        }
+        gap(main,6);
+        LinearLayout section=row();
+        String sectionName=kindFilter.equals("All")?(onlyFavorites?"Favourites":"Recent documents"):(kindFilter+(onlyFavorites?" favourites":" documents"));
+        TextView title=text(sectionName,18,ink,true);section.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView star=control(onlyFavorites?"All recent":"Favourites",onlyFavorites,()->{onlyFavorites=!onlyFavorites;showHome();});
+        star.setBackground(glassTile(onlyFavorites));section.addView(star);main.addView(section);
+        gap(main,8);list=column();main.addView(list,new LinearLayout.LayoutParams(-1,-2));
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){query=s.toString();updateList();}public void afterTextChanged(Editable e){}});
         updateList();
     }
@@ -119,10 +171,10 @@ public final class MainActivity extends Activity {
         for(Item i:items){
             if(onlyFavorites&&!i.favorite)continue;
             if(!i.name.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))continue;
-            boolean ok=kindFilter.equals("All")||kindFilter.equals("PDF")&&i.kind.equals("pdf")||kindFilter.equals("Word")&&i.kind.startsWith("doc")||kindFilter.equals("Slides")&&i.kind.startsWith("ppt")||kindFilter.equals("Notes")&&i.kind.startsWith("sdoc")||kindFilter.equals("TXT")&&i.kind.equals("txt");
+            boolean ok=kindFilter.equals("All")||i.kind.equalsIgnoreCase(kindFilter);
             if(!ok)continue;count++;
-            LinearLayout cell=row();padding(cell,12,11,10,11);cell.setBackground(outlined(surface,18));
-            int iconColor=i.kind.equals("pdf")?0xffb84355:i.kind.startsWith("sdoc")?0xffbd7928:i.kind.startsWith("ppt")?0xffc45f35:0xff4559dc;
+            LinearLayout cell=row();padding(cell,12,11,10,11);cell.setBackground(glassTile(false));
+            int iconColor=formatColor(i.kind);
             TextView icon=text(i.kind.toUpperCase(Locale.ROOT),11,0xffffffff,true);icon.setGravity(Gravity.CENTER);icon.setBackground(shape(iconColor,13));cell.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(52)));
             LinearLayout names=column();padding(names,12,2,6,2);TextView name=text(i.name,15,ink,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(name);names.addView(text(i.kind.toUpperCase(Locale.ROOT)+(i.kind.equals("pdf")?"  ·  Page "+(i.page+1):"  ·  Document"),12,muted,false));cell.addView(names,new LinearLayout.LayoutParams(0,-2,1));
             TextView st=control(i.favorite?"★":"☆",i.favorite,()->{i.favorite=!i.favorite;saveItems();updateList();});st.setContentDescription(i.favorite?"Remove favourite":"Add favourite");cell.addView(st);
@@ -133,7 +185,7 @@ public final class MainActivity extends Activity {
             LinearLayout empty=column();empty.setGravity(Gravity.CENTER);padding(empty,24,35,24,35);
             TextView glyph=text("DOC",22,accent,true);glyph.setGravity(Gravity.CENTER);glyph.setBackground(shape(accentSoft,22));empty.addView(glyph,new LinearLayout.LayoutParams(dp(78),dp(78)));gap(empty,16);
             empty.addView(text(items.isEmpty()?"No documents yet":"No matching documents",17,ink,true));
-            TextView hint=text(items.isEmpty()?"Open a PDF, Word, PowerPoint or Samsung Notes file.":"Try another search or filter.",13,muted,false);hint.setGravity(Gravity.CENTER);gap(empty,6);empty.addView(hint);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));
+            TextView hint=text(items.isEmpty()?"Open a document to begin.":"Try another search or file format.",13,muted,false);hint.setGravity(Gravity.CENTER);gap(empty,6);empty.addView(hint);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         }
     }
     private void pick(){
@@ -149,7 +201,7 @@ public final class MainActivity extends Activity {
     private void open(Uri u){
         if(!"content".equals(u.getScheme())&&!"file".equals(u.getScheme())){toast("Choose a local document.");return;}
         String n=name(u),mime=null;try{mime=getContentResolver().getType(u);}catch(Exception ignored){}
-        String f=ReaderCore.format(n,mime);if(f.isEmpty()){toast("Choose PDF, DOC, DOCX, PPT, PPTX, SDOC, SDOCX or TXT.");return;}
+        String f=ReaderCore.format(n,mime);if(f.isEmpty()){toast("Choose PDF, DOC, DOCX, PPT, PPTX, XLSX, SDOC, SDOCX or TXT.");return;}
         abandon();currentUri=u;currentName=n;currentFormat=f;page=0;total=0;htmlBody="";
         Item previous=findItem(u);if(previous!=null)page=Math.max(0,previous.page);
         reading=true;showReader();final int token=++generation;final int restored=page;
@@ -218,7 +270,7 @@ public final class MainActivity extends Activity {
     private void jump(){if(total==0)return;EditText e=new EditText(this);e.setTextColor(ink);e.setHintTextColor(muted);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);e.setText(String.valueOf(page+1));e.selectAll();dialog().setTitle("Go to page (1–"+total+")").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Go",(d,w)->{try{int n=Integer.parseInt(e.getText().toString());if(n>=1&&n<=total){selectPage(n-1);}else toast("Page out of range.");}catch(Exception ex){toast("Enter a valid page.");}}).show();}
     private String documentHtml(){
         String fg=dark?"#ecedf7":"#192033",paper=dark?"#1b1e29":"#ffffff",sub=dark?"#aab8ff":"#4559dc";
-        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:;\"><style>body{background:"+paper+";color:"+fg+";font:17px/1.7 sans-serif;padding:20px;overflow-wrap:anywhere;margin:0}p{margin:0 0 15px;white-space:pre-wrap}h2{font-size:21px;line-height:1.3;margin:24px 0 12px}.notice{background:"+(dark?"#30354a":"#edf0ff")+";border-radius:12px;padding:13px;color:"+sub+";white-space:normal;font-size:13px}img{max-width:100%;height:auto;border-radius:8px}figure{margin:16px 0}figcaption{font-size:12px;color:"+sub+"}table{border-collapse:collapse;width:100%;margin:14px 0}td{border:1px solid #9299ae;padding:7px;vertical-align:top}td p{margin:0 0 5px}.slide{border:1px solid #9299ae55;border-radius:16px;padding:16px;margin:0 0 20px}.slide h2{font-size:13px;color:"+sub+";margin:0 0 12px;border-bottom:1px solid #9299ae55;padding-bottom:8px}.slide p{margin:0 0 9px}.slide img{display:block;margin:10px auto;max-height:70vh;object-fit:contain}</style></head><body>"+htmlBody+"</body></html>";
+        return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:;\"><style>body{background:"+paper+";color:"+fg+";font:17px/1.7 sans-serif;padding:20px;overflow-wrap:anywhere;margin:0}p{margin:0 0 15px;white-space:pre-wrap}h2{font-size:21px;line-height:1.3;margin:24px 0 12px}.notice{background:"+(dark?"#30354a":"#edf0ff")+";border-radius:12px;padding:13px;color:"+sub+";white-space:normal;font-size:13px}img{max-width:100%;height:auto;border-radius:8px}figure{margin:16px 0}figcaption{font-size:12px;color:"+sub+"}table{border-collapse:collapse;width:100%;margin:14px 0}td{border:1px solid #9299ae;padding:7px;vertical-align:top}td p{margin:0 0 5px}.sheet{margin:0 0 22px}.sheet h2{font-size:17px;color:"+sub+";margin:0 0 9px}.sheet-scroll{width:100%;overflow-x:auto;border:1px solid #9299ae77;border-radius:12px}.worksheet{width:max-content;min-width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}.worksheet th,.worksheet td{border:1px solid #9299ae55;padding:7px 10px;min-width:72px;max-width:340px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.worksheet th{color:"+sub+";background:"+(dark?"#30354a":"#e9edfc")+";font-weight:600;text-align:center;min-width:36px}.worksheet .rownum{min-width:26px;width:26px;font-variant-numeric:tabular-nums}.worksheet td.numeric{text-align:right;font-variant-numeric:tabular-nums}.sheet-note{font-size:12px;color:"+sub+";margin-top:9px}.slide{border:1px solid #9299ae55;border-radius:16px;padding:16px;margin:0 0 20px}.slide h2{font-size:13px;color:"+sub+";margin:0 0 12px;border-bottom:1px solid #9299ae55;padding-bottom:8px}.slide p{margin:0 0 9px}.slide img{display:block;margin:10px auto;max-height:70vh;object-fit:contain}</style></head><body>"+htmlBody+"</body></html>";
     }
     private void presentText(){
         busy.setVisibility(View.GONE);web=new WebView(this);web.setBackgroundColor(surface);

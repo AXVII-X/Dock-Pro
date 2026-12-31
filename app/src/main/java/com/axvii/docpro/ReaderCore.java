@@ -18,10 +18,11 @@ public final class ReaderCore {
     }
     public static String format(String name, String mime) {
         String n=name.toLowerCase(Locale.ROOT);
-        for(String e:new String[]{"sdocx","sdoc","docx","doc","pptx","ppt","pdf","txt"}) if(n.endsWith("."+e))return e;
+        for(String e:new String[]{"sdocx","sdoc","docx","doc","pptx","ppt","xlsx","pdf","txt"}) if(n.endsWith("."+e))return e;
         if(mime!=null) {
             switch(mime) {
                 case "application/pdf": return "pdf";
+                case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": return "xlsx";
                 case "application/msword": return "doc";
                 case "application/vnd.ms-powerpoint": return "ppt";
                 case "application/vnd.openxmlformats-officedocument.presentationml.presentation": return "pptx";
@@ -37,6 +38,7 @@ public final class ReaderCore {
         switch(format) {
             case "docx": return docx(file);
             case "pptx": return PresentationReader.pptx(file);
+            case "xlsx": return SpreadsheetReader.xlsx(file);
             case "ppt": return PresentationReader.ppt(file);
             case "doc": return "<p class='notice'>Word 97–2003 text preview · original page layout is not preserved.</p>"+paragraphs(LegacyWord.read(file));
             case "sdoc": case "sdocx": return samsung(file);

@@ -14,7 +14,7 @@ final class PresentationReader {
     private static final int MAX_TEXT = 300_000;
     private static final String REL_NS = "relationships";
 
-    private static String relId(Attributes a, String name) {
+    static String relId(Attributes a, String name) {
         for(int i=0;i<a.getLength();i++)
             if(a.getLocalName(i).equals(name)&&a.getURI(i).contains(REL_NS))return a.getValue(i);
         return null;
@@ -29,7 +29,7 @@ final class PresentationReader {
             return p.substring(1);
         }catch(Exception e){return null;}
     }
-    private static Map<String,String> relations(ZipFile z,String source,String allowed) throws Exception {
+    static Map<String,String> relations(ZipFile z,String source,String allowed) throws Exception {
         int slash=source.lastIndexOf('/');
         String rel=source.substring(0,slash+1)+"_rels/"+source.substring(slash+1)+".rels";
         Map<String,String> map=new HashMap<>();
