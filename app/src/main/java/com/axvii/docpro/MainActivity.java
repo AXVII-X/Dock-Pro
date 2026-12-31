@@ -13,6 +13,7 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
 import android.text.*;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
@@ -25,12 +26,26 @@ import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
     static { System.loadLibrary("docpro_abi"); }
-    private static final int PICK=11, MAX_RECENT=40;
+    private static final int PICK=11, PICK_TREE=12, MAX_RECENT=40;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService indexWorker=Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     private final List<Item> items=new ArrayList<>();
+    private final List<Item> indexedFiles=new ArrayList<>();
+    private final List<Uri> selectedFolders=new ArrayList<>();
+    private final EnumMap<FileGroup,TextView> groupCounts=new EnumMap<>(FileGroup.class);
+    private FileGroup activeGroup;
+    private boolean formatsExpanded=false,indexing=false,indexLimited=false;
+    private int indexVersion,indexErrors;
+    private long lastScan;
+    private Future<?> indexTask;
+    private String categoryQuery="";
+    private TextView categoryStatus;
+    private ListView categoryList;
+    private TextView categoryEmpty;
+    private FileListAdapter categoryAdapter;
     private boolean dark,reading=false,onlyFavorites=false,pdfNight=false,zoomLock=false,disposed=false;
-    private String kindFilter="All",query="",currentFormat="",currentName="",htmlBody="";
+    private String query="",currentFormat="",currentName="",htmlBody="";
     private Uri currentUri;private File currentFile;private int generation,page=0,total=0;
     private LinearLayout root,list;private FrameLayout content;
     private PdfCanvas pdf;private WebView web;private TextView titleLabel;private ReaderToolbar toolbar;private ProgressBar busy;
@@ -43,12 +58,22 @@ public final class MainActivity extends Activity {
         super.onCreate(state);prefs=getSharedPreferences("docpro",MODE_PRIVATE);
         File[] leftover=getCacheDir().listFiles((dir,n)->n.startsWith("document-"));if(leftover!=null)for(File tmp:leftover)tmp.delete();
         dark=prefs.getBoolean("dark",(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-        pdfNight=prefs.getBoolean("pdfNight",false);loadItems();theme();showHome();
+        pdfNight=prefs.getBoolean("pdfNight",false);loadItems();loadFolders();
+        if(state!=null)formatsExpanded=state.getBoolean("formatsExpanded",false);
+        theme();showHome();
+        if(state!=null&&state.getString("fileGroup")!=null){
+            try{categoryQuery=state.getString("categoryQuery","");showCategory(FileGroup.valueOf(state.getString("fileGroup")),false);}catch(IllegalArgumentException ignored){}
+        }
         Uri data=getIntent().getData();if(data!=null)open(data);
         else if(state!=null&&state.getString("uri")!=null)open(Uri.parse(state.getString("uri")));
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(i.getData()!=null)open(i.getData());}
-    @Override protected void onSaveInstanceState(Bundle o){if(reading&&currentUri!=null)o.putString("uri",currentUri.toString());super.onSaveInstanceState(o);}
+    @Override protected void onSaveInstanceState(Bundle o){
+        if(reading&&currentUri!=null)o.putString("uri",currentUri.toString());
+        if(activeGroup!=null){o.putString("fileGroup",activeGroup.name());o.putString("categoryQuery",categoryQuery);}
+        o.putBoolean("formatsExpanded",formatsExpanded);super.onSaveInstanceState(o);
+    }
+    @Override protected void onResume(){super.onResume();if(!selectedFolders.isEmpty()&&!indexing&&(lastScan==0||SystemClock.elapsedRealtime()-lastScan>5000))refreshIndex();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);}
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private void theme(){
@@ -70,19 +95,44 @@ public final class MainActivity extends Activity {
         GradientDrawable mask=shape(Color.WHITE,18);
         return new RippleDrawable(ColorStateList.valueOf(dark?0x33e0e6ff:0x337080cc),panel,mask);
     }
-    private LinearLayout formatTile(String label){
-        boolean selected=kindFilter.equalsIgnoreCase(label);
-        int count=0;for(Item item:items)if(item.kind.equalsIgnoreCase(label))count++;
-        LinearLayout tile=column();tile.setGravity(Gravity.CENTER);padding(tile,3,5,3,5);
-        tile.setBackground(glassTile(selected));tile.setSelected(selected);tile.setElevation(dp(1));
-        TextView name=text(label,15,selected?accent:ink,true);name.setGravity(Gravity.CENTER);name.setSingleLine(true);
-        TextView saved=text(count+" recent",11,muted,false);saved.setGravity(Gravity.CENTER);saved.setSingleLine(true);
-        tile.addView(name);tile.addView(saved);
-        tile.setContentDescription(label+", "+count+" recent documents");
-        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        saved.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.setFocusable(true);tile.setOnClickListener(v->{kindFilter=label;showHome();});
-        return tile;
+    /** Simple vector folder glyph, rendered at the phone's actual density. */
+    private final class FolderGlyph extends View {
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int color;
+        FolderGlyph(int color){super(MainActivity.this);this.color=color;setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);canvas.save();canvas.scale(getWidth()/32f,getHeight()/32f);
+            Path folder=new Path();folder.moveTo(3,8);folder.quadTo(3,6,5,6);folder.lineTo(12,6);folder.lineTo(15,10);folder.lineTo(27,10);
+            folder.quadTo(29,10,29,12);folder.lineTo(29,24);folder.quadTo(29,26,27,26);folder.lineTo(5,26);folder.quadTo(3,26,3,24);folder.close();
+            paint.setStyle(Paint.Style.FILL);paint.setColor((color&0x00ffffff)|0x30000000);canvas.drawPath(folder,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.8f);paint.setStrokeJoin(Paint.Join.ROUND);paint.setColor(color);canvas.drawPath(folder,paint);
+            canvas.restore();
+        }
+    }
+    private int groupColor(FileGroup group){
+        if(!dark)return formatColor(group.firstFormat());
+        switch(group){
+            case PDF:return 0xfff28b9a;
+            case WORD:return 0xff91b1ff;
+            case POWERPOINT:return 0xffffa96e;
+            case EXCEL:return 0xff70d2a0;
+            case NOTES:return 0xffebbc6d;
+            case TEXT:default:return 0xffb3b4ff;
+        }
+    }
+    private LinearLayout groupRow(FileGroup group){
+        LinearLayout cell=row();padding(cell,14,8,14,8);cell.setBackground(glassTile(false));cell.setMinHeight(dp(54));
+        cell.addView(new FolderGlyph(groupColor(group)),new LinearLayout.LayoutParams(dp(30),dp(30)));
+        TextView label=text(group.label,15,ink,true);padding(label,12,0,4,0);label.setSingleLine(true);
+        cell.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        TextView count=text(String.valueOf(filesFor(group).size()),12,muted,false);groupCounts.put(group,count);
+        cell.addView(count);TextView next=text("›",24,muted,false);padding(next,10,0,0,0);cell.addView(next);
+        cell.setOnClickListener(v->showCategory(group,true));cell.setFocusable(true);
+        return cell;
+    }
+    private void updateGroupCounts(){
+        if(reading||activeGroup!=null)return;
+        for(Map.Entry<FileGroup,TextView> e:groupCounts.entrySet())e.getValue().setText(String.valueOf(filesFor(e.getKey()).size()));
     }
     private int formatColor(String kind){
         if(kind.equals("pdf"))return 0xffb84355;
@@ -121,16 +171,97 @@ public final class MainActivity extends Activity {
             JSONObject x=new JSONObject();x.put("uri",i.uri);x.put("name",i.name);x.put("kind",i.kind);x.put("opened",i.opened);x.put("favorite",i.favorite);x.put("page",i.page);a.put(x);
         }catch(Exception ignored){}prefs.edit().putString("items",a.toString()).apply();
     }
-    private Item findItem(Uri u){if(u==null)return null;for(Item i:items)if(i.uri.equals(u.toString()))return i;return null;}
+    private Item findItem(Uri u){
+        if(u==null)return null;String key=StorageIndex.key(u);
+        for(Item i:items)if(StorageIndex.key(Uri.parse(i.uri)).equals(key))return i;return null;
+    }
+    private List<Item> filesFor(FileGroup group){
+        Map<String,Item> unique=new LinkedHashMap<>();
+        // Prefer a currently authorized tree URI when a file also appears in recents.
+        for(Item i:items)if(group.matches(i.kind))unique.put(StorageIndex.key(Uri.parse(i.uri)),i);
+        for(Item file:indexedFiles)if(group.matches(file.kind)){
+            String key=StorageIndex.key(Uri.parse(file.uri));
+            Item old=unique.get(key);
+            if(old==null)unique.put(key,file);
+            else unique.put(key,new Item(file.uri,file.name,file.kind,old.opened,old.favorite,old.page));
+        }
+        List<Item> result=new ArrayList<>(unique.values());
+        result.sort((a,b)->{int c=a.name.compareToIgnoreCase(b.name);return c!=0?c:a.uri.compareTo(b.uri);});
+        return result;
+    }
+    private void toggleFavorite(Item item){
+        Item saved=findItem(Uri.parse(item.uri));
+        if(saved==null){saved=new Item(item.uri,item.name,item.kind,0,false,0);items.add(saved);}
+        saved.favorite=!saved.favorite;
+        if(!saved.favorite&&saved.opened==0)items.remove(saved);
+        saveItems();updateList();updateGroupCounts();
+    }
+    private void loadFolders(){
+        try{JSONArray a=new JSONArray(prefs.getString("documentTrees","[]"));
+            for(int i=0;i<a.length()&&selectedFolders.size()<12;i++){
+                Uri u=Uri.parse(a.getString(i));if(!selectedFolders.contains(u))selectedFolders.add(u);
+            }
+        }catch(Exception ignored){}
+    }
+    private void saveFolders(){
+        JSONArray a=new JSONArray();for(Uri u:selectedFolders)a.put(u.toString());
+        prefs.edit().putString("documentTrees",a.toString()).apply();
+    }
+    private void refreshIndex(){
+        if(disposed)return;
+        int token=++indexVersion;lastScan=SystemClock.elapsedRealtime();
+        if(indexTask!=null)indexTask.cancel(true);
+        if(selectedFolders.isEmpty()){
+            indexing=false;indexLimited=false;indexErrors=0;indexedFiles.clear();
+            if(!reading){updateGroupCounts();updateList();}return;
+        }
+        indexing=true;if(!reading){updateGroupCounts();updateCategoryStatus();}
+        List<Uri> roots=new ArrayList<>(selectedFolders);
+        indexTask=indexWorker.submit(()->{
+            StorageIndex.Result result=StorageIndex.scan(getApplicationContext(),roots);
+            runOnUiThread(()->{
+                if(disposed||token!=indexVersion)return;
+                indexedFiles.clear();
+                for(StorageIndex.Entry f:result.entries)indexedFiles.add(new Item(f.uri.toString(),f.name,f.kind,0,false,0));
+                indexLimited=result.limited;indexErrors=result.inaccessible;indexing=false;
+                if(!reading){updateGroupCounts();updateList();}
+            });
+        });
+    }
+    private void pickFolder(){
+        if(selectedFolders.size()>=12){toast("Folder limit reached. Remove a folder first.");return;}
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try{startActivityForResult(i,PICK_TREE);}catch(ActivityNotFoundException e){toast("No system folder picker found.");}
+    }
+    private String folderName(Uri uri){
+        try{return DocumentsContract.getTreeDocumentId(uri);}catch(Exception e){return "Selected folder";}
+    }
+    private void manageFolders(){
+        if(selectedFolders.isEmpty()){pickFolder();return;}
+        List<String> options=new ArrayList<>();options.add("Add a folder");
+        for(Uri u:selectedFolders)options.add("Remove: "+folderName(u));
+        dialog().setTitle("Selected storage folders").setItems(options.toArray(new String[0]),(d,k)->{
+            if(k==0){pickFolder();return;}
+            if(k-1>=selectedFolders.size())return;
+            Uri u=selectedFolders.get(k-1);
+            dialog().setTitle("Remove folder access?").setMessage("This only removes Doc Pro's folder access. Your files are not deleted.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Remove",(dd,ww)->{
+                    selectedFolders.remove(u);saveFolders();
+                    try{getContentResolver().releasePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+                    indexedFiles.clear();if(activeGroup!=null&&!reading)showCategory(activeGroup,false);refreshIndex();
+                }).show();
+        }).setNegativeButton("Close",null).show();
+    }
     private void remember(){
         Item i=findItem(currentUri);if(i==null){i=new Item(currentUri.toString(),currentName,currentFormat,System.currentTimeMillis(),false,0);items.add(i);}
-        i.name=currentName;i.kind=currentFormat;i.opened=System.currentTimeMillis();
+        i.uri=currentUri.toString();i.name=currentName;i.kind=currentFormat;i.opened=System.currentTimeMillis();
         items.sort((a,b)->Long.compare(b.opened,a.opened));
         for(int j=items.size()-1;j>=MAX_RECENT;j--)if(!items.get(j).favorite)items.remove(j);
         saveItems();
     }
     private void showHome(){
-        reading=false;theme();layout();
+        reading=false;activeGroup=null;categoryList=null;categoryStatus=null;categoryEmpty=null;categoryAdapter=null;groupCounts.clear();theme();layout();
         LinearLayout header=row();padding(header,20,16,20,8);
         TextView mark=text("DOC",16,0xffffffff,true);mark.setGravity(Gravity.CENTER);mark.setBackground(shape(0xff4559dc,15));header.addView(mark,new LinearLayout.LayoutParams(dp(50),dp(50)));
         LinearLayout headings=column();padding(headings,12,0,0,0);headings.addView(text("Doc Pro",26,ink,true));headings.addView(text("Your documents",13,muted,false));
@@ -141,24 +272,24 @@ public final class MainActivity extends Activity {
         TextView open=text("＋   Open a document",17,0xffffffff,true);open.setGravity(Gravity.CENTER);open.setBackground(shape(0xff4559dc,20));padding(open,14,20,14,20);open.setOnClickListener(v->pick());main.addView(open,new LinearLayout.LayoutParams(-1,dp(62)));
         gap(main,14);EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(ink);search.setHintTextColor(muted);search.setHint("Search recent documents");search.setBackground(outlined(surface,17));padding(search,16,6,16,6);search.setText(query);main.addView(search,new LinearLayout.LayoutParams(-1,dp(54)));
         gap(main,12);
-        LinearLayout formatHead=row();TextView formatTitle=text("File formats",18,ink,true);
+        LinearLayout formatHead=row();padding(formatHead,14,8,14,8);formatHead.setBackground(glassTile(false));formatHead.setMinHeight(dp(56));
+        formatHead.addView(new FolderGlyph(accent),new LinearLayout.LayoutParams(dp(30),dp(30)));
+        TextView formatTitle=text("All File Formats",17,ink,true);padding(formatTitle,12,0,6,0);
         formatHead.addView(formatTitle,new LinearLayout.LayoutParams(0,-2,1));
-        TextView all=control("All files",kindFilter.equals("All"),()->{kindFilter="All";showHome();});
-        all.setMinHeight(dp(40));all.setBackground(glassTile(kindFilter.equals("All")));formatHead.addView(all);
-        main.addView(formatHead);gap(main,8);
-        String[][] formats={{"PDF","DOC","DOCX"},{"PPT","PPTX","XLSX"},{"SDOC","SDOCX","TXT"}};
-        for(String[] group:formats){
-            LinearLayout strip=row();strip.setClipChildren(false);strip.setClipToPadding(false);
-            for(int j=0;j<group.length;j++){
-                LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,dp(58),1);
-                if(j>0)tp.leftMargin=dp(8);
-                strip.addView(formatTile(group[j]),tp);
-            }
-            main.addView(strip,new LinearLayout.LayoutParams(-1,-2));gap(main,8);
+        TextView arrow=text(formatsExpanded?"⌃":"⌄",23,accent,true);formatHead.addView(arrow);
+        main.addView(formatHead,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout formatRows=column();padding(formatRows,8,8,0,0);
+        for(FileGroup group:FileGroup.values()){
+            formatRows.addView(groupRow(group),new LinearLayout.LayoutParams(-1,-2));gap(formatRows,6);
         }
-        gap(main,6);
-        LinearLayout section=row();
-        String sectionName=kindFilter.equals("All")?(onlyFavorites?"Favourites":"Recent documents"):(kindFilter+(onlyFavorites?" favourites":" documents"));
+        formatRows.setVisibility(formatsExpanded?View.VISIBLE:View.GONE);
+        formatHead.setContentDescription("All File Formats, "+(formatsExpanded?"expanded":"collapsed"));
+        formatHead.setFocusable(true);formatHead.setOnClickListener(v->{
+            formatsExpanded=!formatsExpanded;formatRows.setVisibility(formatsExpanded?View.VISIBLE:View.GONE);
+            arrow.setText(formatsExpanded?"⌃":"⌄");formatHead.setContentDescription("All File Formats, "+(formatsExpanded?"expanded":"collapsed"));
+        });
+        main.addView(formatRows);gap(main,12);
+        LinearLayout section=row();String sectionName=onlyFavorites?"Favourites":"Recent documents";
         TextView title=text(sectionName,18,ink,true);section.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         TextView star=control(onlyFavorites?"All recent":"Favourites",onlyFavorites,()->{onlyFavorites=!onlyFavorites;showHome();});
         star.setBackground(glassTile(onlyFavorites));section.addView(star);main.addView(section);
@@ -166,34 +297,107 @@ public final class MainActivity extends Activity {
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){query=s.toString();updateList();}public void afterTextChanged(Editable e){}});
         updateList();
     }
+    private void showCategory(FileGroup group,boolean reset){
+        reading=false;activeGroup=group;list=null;groupCounts.clear();if(reset)categoryQuery="";
+        theme();layout();
+        LinearLayout head=row();padding(head,12,12,12,10);
+        TextView back=control("‹",false,this::showHome);back.setContentDescription("Back to all documents");head.addView(back);
+        LinearLayout headings=column();padding(headings,14,0,8,0);
+        headings.addView(text(group.label,23,ink,true));headings.addView(text("Files",13,muted,false));
+        head.addView(headings,new LinearLayout.LayoutParams(0,-2,1));
+        head.addView(new FolderGlyph(groupColor(group)),new LinearLayout.LayoutParams(dp(34),dp(34)));root.addView(head);
+        LinearLayout body=column();padding(body,16,4,16,8);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(ink);search.setHintTextColor(muted);search.setHint("Search "+group.label+" files");search.setText(categoryQuery);search.setBackground(outlined(surface,17));padding(search,16,6,16,6);
+        body.addView(search,new LinearLayout.LayoutParams(-1,dp(52)));gap(body,10);
+        LinearLayout actions=row();
+        TextView folders=control(selectedFolders.isEmpty()?"Choose folder":"Folders",false, this::manageFolders);
+        folders.setBackground(glassTile(false));actions.addView(folders,new LinearLayout.LayoutParams(0,dp(48),1));
+        TextView open=control("Open file",false,this::pick);open.setBackground(glassTile(false));
+        LinearLayout.LayoutParams openParams=new LinearLayout.LayoutParams(0,dp(48),1);openParams.setMargins(dp(8),0,dp(8),0);actions.addView(open,openParams);
+        TextView refresh=control("↻",false,this::refreshIndex);refresh.setContentDescription("Refresh selected folders");refresh.setBackground(glassTile(false));actions.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(48)));body.addView(actions);
+        categoryStatus=text("",12,muted,false);padding(categoryStatus,2,10,2,8);body.addView(categoryStatus);
+        FrameLayout fileArea=new FrameLayout(this);body.addView(fileArea,new LinearLayout.LayoutParams(-1,0,1));
+        categoryList=new ListView(this);categoryList.setDivider(null);categoryList.setDividerHeight(0);categoryList.setClipToPadding(false);categoryList.setItemsCanFocus(true);
+        categoryAdapter=new FileListAdapter();categoryList.setAdapter(categoryAdapter);
+        fileArea.addView(categoryList,new FrameLayout.LayoutParams(-1,-1));
+        categoryEmpty=text("",14,muted,false);categoryEmpty.setGravity(Gravity.CENTER);padding(categoryEmpty,20,18,20,18);fileArea.addView(categoryEmpty,new FrameLayout.LayoutParams(-1,-1));categoryList.setEmptyView(categoryEmpty);
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){categoryQuery=s.toString();updateList();}public void afterTextChanged(Editable e){}});
+        updateList();
+    }
+    private void updateCategoryStatus(){
+        if(activeGroup==null||categoryStatus==null||reading)return;
+        int count=filesFor(activeGroup).size();
+        String status=count+" file"+(count==1?"":"s");
+        if(indexing)status+="  ·  Scanning folders…";
+        else if(indexLimited)status+="  ·  Scan limit reached";
+        if(indexErrors>0&&!indexing)status+="  ·  Some folders unavailable";
+        if(selectedFolders.isEmpty())status+="  ·  Opened files only";
+        categoryStatus.setText(status);
+    }
+    private final class FileListAdapter extends BaseAdapter {
+        private final List<Item> data=new ArrayList<>();
+        void replace(List<Item> files){data.clear();data.addAll(files);notifyDataSetChanged();}
+        @Override public int getCount(){return data.size();}
+        @Override public Object getItem(int position){return data.get(position);}
+        @Override public long getItemId(int position){return position;}
+        @Override public View getView(int position,View old,android.view.ViewGroup parent){
+            LinearLayout wrap=column();padding(wrap,0,0,0,8);wrap.addView(fileCell(data.get(position),false),new LinearLayout.LayoutParams(-1,-2));return wrap;
+        }
+    }
+    private LinearLayout fileCell(Item i,boolean recent){
+        LinearLayout cell=row();padding(cell,12,11,10,11);cell.setBackground(glassTile(false));
+        int iconColor=formatColor(i.kind);
+        TextView icon=text(i.kind.toUpperCase(Locale.ROOT),11,0xffffffff,true);icon.setGravity(Gravity.CENTER);icon.setBackground(shape(iconColor,13));cell.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(52)));
+        LinearLayout names=column();padding(names,12,2,6,2);TextView name=text(i.name,15,ink,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(name);
+        names.addView(text(i.kind.toUpperCase(Locale.ROOT)+(i.kind.equals("pdf")&&i.opened>0?"  ·  Page "+(i.page+1):"  ·  File"),12,muted,false));cell.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        TextView st=control(i.favorite?"★":"☆",i.favorite,()->toggleFavorite(i));st.setContentDescription(i.favorite?"Remove favourite":"Add favourite");cell.addView(st);
+        cell.setOnClickListener(v->open(Uri.parse(i.uri)));
+        if(recent)cell.setOnLongClickListener(v->{dialog().setTitle(i.name).setItems(new String[]{"Remove from recent files","Open document"},(d,w)->{if(w==0){items.remove(i);saveItems();updateList();updateGroupCounts();}else open(Uri.parse(i.uri));}).show();return true;});
+        return cell;
+    }
     private void updateList(){
+        if(reading)return;
+        if(activeGroup!=null){
+            if(categoryAdapter==null)return;
+            List<Item> selected=new ArrayList<>();
+            String q=categoryQuery.toLowerCase(Locale.ROOT);
+            for(Item i:filesFor(activeGroup))if(i.name.toLowerCase(Locale.ROOT).contains(q))selected.add(i);
+            categoryEmpty.setText(indexing?"Scanning selected folders…":!q.isEmpty()?"No matching files.":selectedFolders.isEmpty()?"No files here yet. Open a file or choose a storage folder.":"No matching files in the selected folders or recent documents.");
+            categoryAdapter.replace(selected);updateCategoryStatus();return;
+        }
         if(list==null)return;list.removeAllViews();int count=0;
         for(Item i:items){
-            if(onlyFavorites&&!i.favorite)continue;
+            if(onlyFavorites?!i.favorite:i.opened<=0)continue;
             if(!i.name.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))continue;
-            boolean ok=kindFilter.equals("All")||i.kind.equalsIgnoreCase(kindFilter);
-            if(!ok)continue;count++;
-            LinearLayout cell=row();padding(cell,12,11,10,11);cell.setBackground(glassTile(false));
-            int iconColor=formatColor(i.kind);
-            TextView icon=text(i.kind.toUpperCase(Locale.ROOT),11,0xffffffff,true);icon.setGravity(Gravity.CENTER);icon.setBackground(shape(iconColor,13));cell.addView(icon,new LinearLayout.LayoutParams(dp(54),dp(52)));
-            LinearLayout names=column();padding(names,12,2,6,2);TextView name=text(i.name,15,ink,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(name);names.addView(text(i.kind.toUpperCase(Locale.ROOT)+(i.kind.equals("pdf")?"  ·  Page "+(i.page+1):"  ·  Document"),12,muted,false));cell.addView(names,new LinearLayout.LayoutParams(0,-2,1));
-            TextView st=control(i.favorite?"★":"☆",i.favorite,()->{i.favorite=!i.favorite;saveItems();updateList();});st.setContentDescription(i.favorite?"Remove favourite":"Add favourite");cell.addView(st);
-            cell.setOnClickListener(v->open(Uri.parse(i.uri)));cell.setOnLongClickListener(v->{dialog().setTitle(i.name).setItems(new String[]{"Remove from recent files","Open document"},(d,w)->{if(w==0){items.remove(i);saveItems();updateList();}else open(Uri.parse(i.uri));}).show();return true;});
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);list.addView(cell,p);
+            count++;
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);list.addView(fileCell(i,true),p);
         }
         if(count==0){
-            LinearLayout empty=column();empty.setGravity(Gravity.CENTER);padding(empty,24,35,24,35);
-            TextView glyph=text("DOC",22,accent,true);glyph.setGravity(Gravity.CENTER);glyph.setBackground(shape(accentSoft,22));empty.addView(glyph,new LinearLayout.LayoutParams(dp(78),dp(78)));gap(empty,16);
-            empty.addView(text(items.isEmpty()?"No documents yet":"No matching documents",17,ink,true));
-            TextView hint=text(items.isEmpty()?"Open a document to begin.":"Try another search or file format.",13,muted,false);hint.setGravity(Gravity.CENTER);gap(empty,6);empty.addView(hint);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout empty=column();empty.setGravity(Gravity.CENTER);padding(empty,24,32,24,32);
+            TextView glyph=text("DOC",22,accent,true);glyph.setGravity(Gravity.CENTER);glyph.setBackground(shape(accentSoft,22));empty.addView(glyph,new LinearLayout.LayoutParams(dp(70),dp(70)));gap(empty,14);
+            empty.addView(text(onlyFavorites?"No favourites yet":query.isEmpty()?"No recent documents":"No matching documents",17,ink,true));
+            TextView hint=text(onlyFavorites?"Tap a star beside a file to save it here.":query.isEmpty()?"Open a document or choose a file format.":"Try another search.",13,muted,false);hint.setGravity(Gravity.CENTER);gap(empty,6);empty.addView(hint);list.addView(empty,new LinearLayout.LayoutParams(-1,-2));
         }
     }
     private void pick(){
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);try{startActivityForResult(i,PICK);}catch(ActivityNotFoundException e){toast("No system file picker found.");}
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK&&result==RESULT_OK&&data!=null&&data.getData()!=null){
-        Uri u=data.getData();try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}open(u);
-    }}
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(result!=RESULT_OK||data==null||data.getData()==null)return;
+        Uri u=data.getData();
+        if(request==PICK_TREE){
+            try{
+                getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if(!selectedFolders.contains(u)){selectedFolders.add(u);saveFolders();}
+                if(activeGroup!=null&&!reading)showCategory(activeGroup,false);
+                refreshIndex();
+            }catch(Exception e){toast("This folder could not grant persistent read access. Try another folder.");}
+        }else if(request==PICK){
+            try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+            open(u);
+        }
+    }
     private String name(Uri u){
         if("content".equals(u.getScheme()))try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);}catch(Exception ignored){}
         String n=u.getLastPathSegment();return n==null?"Document":n.substring(n.lastIndexOf('/')+1);
@@ -291,7 +495,7 @@ public final class MainActivity extends Activity {
         generation++;toolbar=null;if(pdf!=null){pdf.close();pdf=null;}if(web!=null){web.destroy();web=null;}
         File old=currentFile;currentFile=null;if(old!=null)worker.execute(old::delete);
     }
-    private void returnHome(){abandon();currentUri=null;showHome();}
-    @Override public void onBackPressed(){if(reading)returnHome();else super.onBackPressed();}
-    @Override protected void onDestroy(){disposed=true;abandon();worker.shutdown();super.onDestroy();}
+    private void returnHome(){abandon();currentUri=null;if(activeGroup!=null)showCategory(activeGroup,false);else showHome();}
+    @Override public void onBackPressed(){if(reading)returnHome();else if(activeGroup!=null)showHome();else super.onBackPressed();}
+    @Override protected void onDestroy(){disposed=true;abandon();worker.shutdown();indexWorker.shutdownNow();super.onDestroy();}
 }

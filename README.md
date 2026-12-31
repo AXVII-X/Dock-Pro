@@ -1,5 +1,5 @@
 # Doc Pro
-An original offline-first Android document reader, designed for Android. Version 1.2 (source project).
+An original offline-first Android document reader, designed for Android. Version 1.3 (source project).
 
 ## What it does
 - PDF: native Android PDF rendering, a frosted-glass toolbar with icon controls and a page slider, next/previous, swipe navigation when fitted, direct page jump, pinch/double-tap zoom, zoom buttons, zoom lock (retains zoom while paging), fit-to-page, optional inverted-page night mode, last opened page.
@@ -10,8 +10,8 @@ An original offline-first Android document reader, designed for Android. Version
 - PPT: experimental legacy PowerPoint 97–2003 slide text extraction (no original layout or images).
 - XLSX: read-only worksheet previews with named sheets, column and row labels, shared and inline text, numeric values, boolean values, and cached formulas. Formula recalculation, macros, charts and original spreadsheet styling are not implemented. Large worksheets are preview-limited.
 - TXT: UTF-8 reading view; Bengali text support for documents with extractable Unicode.
-- Modern blue/violet interface, system-default initial theme with a light/dark toggle, recent document library, separate rounded glass-style filters for every supported file type, file name search and favourites.
-- Read-only file access via Android's document picker. No internet permission, advertising SDK, analytics SDK or all-files permission. The selected document is copied temporarily into the private app cache for reading and deleted on closing or next startup.
+- Modern blue/violet interface, system-default initial theme with a light/dark toggle, recent document library, a collapsible glass-style All File Formats menu with grouped formats, dedicated file lists, file name search and favourites.
+- Read-only file access via Android's document picker and optional user-selected folder trees. The app indexes supported filenames and metadata only inside folders you select; it does not request broad storage access. Opened files also appear in their format category. Folder indexing is bounded and may omit inaccessible areas or very large trees. No internet permission, advertising SDK, analytics SDK or all-files permission. The selected document is copied temporarily into the private app cache for reading and deleted on closing or next startup.
 
 This is a standalone original implementation, not a modified copy of the provided PDF Reader Pro APK. It contains no bytecode or resources extracted from the uploaded APK.
 
@@ -27,7 +27,7 @@ Requires JDK 17, Android SDK 35, Android NDK 27.3.13750724 and Gradle 8.11.1; An
 ### GitHub Actions (no local Android Studio required)
 1. Create a repository (private is fine). Upload the project contents so that `settings.gradle` and `.github/workflows/build-apk.yml` sit at the repository root, not inside an extra folder. On a PC, Git can upload hidden directories.
 2. Open the repository's Actions tab, select **Build Doc Pro**, and run the workflow. A push to the main branch also starts the workflow.
-3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.2-ARM64-APK**. Unzip the artifact to get the ARM64-v8a debug APK, or download it from the published GitHub Release after CI succeeds.
+3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.3-ARM64-APK**. Unzip the artifact to get the ARM64-v8a debug APK, or download it from the published GitHub Release after CI succeeds.
 4. Allow Android installation from the app that opens the APK if prompted. Disable that permission afterward if you don't usually sideload.
 5. For a production release or stable updates, build a release APK signed with your own protected signing key; do not distribute credentials. Debug signing generated on a new CI runner may not match earlier debug builds, so later debug APKs can require reinstalling.
 

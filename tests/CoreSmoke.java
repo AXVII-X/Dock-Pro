@@ -1,4 +1,5 @@
 import com.axvii.docpro.ReaderCore;
+import com.axvii.docpro.FileGroup;
 import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
@@ -24,7 +25,14 @@ public class CoreSmoke {
     require(ReaderCore.format("unknown","application/vnd.ms-powerpoint").equals("ppt"),"PPT MIME");
     presentations();
     spreadsheets();
-    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, PPT/PPTX slide previews, XLSX worksheets, TXT, DTD rejection.");
+    String[] formats={"pdf","doc","docx","ppt","pptx","xlsx","sdoc","sdocx","txt"};
+    require(FileGroup.values().length==6,"Six file format groups");
+    for(String format:formats){
+      int matches=0;for(FileGroup group:FileGroup.values())if(group.matches(format))matches++;
+      require(matches==1,"One category for "+format);
+    }
+    require(FileGroup.WORD.matches("DOCX")&&FileGroup.POWERPOINT.matches("ppt")&&FileGroup.NOTES.matches("sdocx")&&!FileGroup.EXCEL.matches("xls"),"Combined categories and XLSX-only Excel");
+    System.out.println("PASS: DOC, DOCX, synthetic SDOC/SDOCX, PPT/PPTX slide previews, XLSX worksheets, TXT, format grouping, DTD rejection.");
   }
   static void zip(ZipOutputStream out,String name,String data)throws IOException{
     out.putNextEntry(new ZipEntry(name));out.write(data.getBytes(StandardCharsets.UTF_8));out.closeEntry();
