@@ -7,3 +7,5 @@ javac -encoding UTF-8 -source 17 -target 17 -d "$out" app/src/main/java/com/axvi
 java -cp "$out" CoreSmoke tests/fixtures
 javac -encoding UTF-8 -source 17 -target 17 -d "$out" app/src/main/java/com/axvii/docpro/PagePlan.java tests/PagePlanSmoke.java
 java -cp "$out" com.axvii.docpro.PagePlanSmoke
+javac -encoding UTF-8 -source 17 -target 17 -d "$out" app/src/main/java/com/axvii/docpro/BitmapBudget.java tests/BitmapBudgetSmoke.java
+java -cp "$out" com.axvii.docpro.BitmapBudgetSmoke

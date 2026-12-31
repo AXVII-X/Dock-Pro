@@ -23,8 +23,8 @@ jobs:
         run: |
           set -euo pipefail
           packages=()
-          [[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ]] || packages+=("platforms;android-36")
-          [[ -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]] || packages+=("build-tools;35.0.0")
+          [[ -f "$ANDROID_HOME/platforms/android-37/android.jar" ]] || packages+=("platforms;android-37")
+          [[ -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]] || packages+=("build-tools;36.0.0")
           [[ -x "$ANDROID_HOME/ndk/27.3.13750724/ndk-build" ]] || packages+=("ndk;27.3.13750724")
           if (( ${#packages[@]} )); then
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -35,7 +35,7 @@ jobs:
           fi
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.3.1'
       - name: Check document parsing
         run: bash tests/run-core-tests.sh
       - name: Build separate ARM64 and ARM32 debug APKs
@@ -44,7 +44,7 @@ jobs:
           set -euo pipefail
           for abi in arm64-v8a armeabi-v7a; do
             gradle --no-daemon :app:clean :app:assembleDebug -PdocProAbi="$abi"
-            cp app/build/outputs/apk/debug/app-debug.apk "Doc-Pro-v1.4-$abi.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "Doc-Pro-v1.4.1-$abi.apk"
           done
       - name: Verify both ABIs, ELF and APK alignment, version and signatures
         shell: bash
@@ -53,7 +53,7 @@ jobs:
           python3 - <<'PY'
           import zipfile, struct
           for abi,elf_class,machine in [('arm64-v8a',2,183),('armeabi-v7a',1,40)]:
-              apk=f'Doc-Pro-v1.4-{abi}.apk'
+              apk=f'Doc-Pro-v1.4.1-{abi}.apk'
               with zipfile.ZipFile(apk) as z:
                   libs=[n for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')]
                   assert libs == [f'lib/{abi}/libdocpro_abi.so'], libs
@@ -75,23 +75,25 @@ jobs:
                   print(f'Verified {abi} only with ELF class {elf_class}, machine {machine} and 16 KB alignment')
           PY
           for abi in arm64-v8a armeabi-v7a; do
-            apk="Doc-Pro-v1.4-$abi.apk"
-            "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk"
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
-            badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")"
-            grep -Fq "versionCode='5' versionName='1.4'" <<< "$badging"
+            apk="Doc-Pro-v1.4.1-$abi.apk"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+            badging="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")"
+            grep -Fq "versionCode='6' versionName='1.4.1'" <<< "$badging"
+            grep -Fq "targetSdkVersion:'37'" <<< "$badging"
+            grep -Fq "sdkVersion:'26'" <<< "$badging"
             grep -Fq "native-code: '$abi'" <<< "$badging"
             sha256sum "$apk" > "$apk.sha256"
           done
       - uses: actions/upload-artifact@v6
         with:
-          name: Doc-Pro-1.4-ARM-APKs
+          name: Doc-Pro-1.4.1-ARM-APKs
           path: |
-            Doc-Pro-v1.4-arm64-v8a.apk
-            Doc-Pro-v1.4-arm64-v8a.apk.sha256
-            Doc-Pro-v1.4-armeabi-v7a.apk
-            Doc-Pro-v1.4-armeabi-v7a.apk.sha256
-      - name: Add missing APK assets to the public v1.4 release
+            Doc-Pro-v1.4.1-arm64-v8a.apk
+            Doc-Pro-v1.4.1-arm64-v8a.apk.sha256
+            Doc-Pro-v1.4.1-armeabi-v7a.apk
+            Doc-Pro-v1.4.1-armeabi-v7a.apk.sha256
+      - name: Add missing APK assets to the public v1.4.1 release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,8 +101,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/docpro-v14-notes.md" <<'NOTES'
-          # Doc Pro v1.4 — By AXVII
+          cat > "$RUNNER_TEMP/docpro-v141-notes.md" <<'NOTES'
+          # Doc Pro v1.4.1 — By AXVII
           
           A modern, lightweight, offline Android document reader.
           
@@ -109,7 +111,8 @@ jobs:
           - PDF Tools: images and camera photos to PDF, text to PDF, merge, extract page ranges, reorder/remove/rotate pages and compress.
           - A4, A5 and custom page sizes; portrait and landscape for image/text creation.
           - Save new PDFs through Android's file picker without overwriting source documents.
-          - Android 16 (target API 36); remains compatible with Android 8+.
+          - Android 17 (target API 37), retaining Android 8+ minimum SDK.
+          - Memory-aware bitmap scaling for PDF rendering, PDF compression and photo creation on memory-constrained devices.
           - Retains the grouped file browser, favourites, recent files, light/dark appearance and glass-style viewer controls.
 
           ## Supported formats
@@ -127,27 +130,27 @@ jobs:
           - Debug-signed preview
           
           **Download:**
-          - [Doc Pro v1.4 ARM64-v8a (64-bit)](https://github.com/AXVII-X/Dock-Pro/releases/download/v1.4/Doc-Pro-v1.4-arm64-v8a.apk)
-          - [Doc Pro v1.4 armeabi-v7a (32-bit)](https://github.com/AXVII-X/Dock-Pro/releases/download/v1.4/Doc-Pro-v1.4-armeabi-v7a.apk)
+          - [Doc Pro v1.4.1 ARM64-v8a (64-bit)](https://github.com/AXVII-X/Dock-Pro/releases/download/v1.4.1/Doc-Pro-v1.4.1-arm64-v8a.apk)
+          - [Doc Pro v1.4.1 armeabi-v7a (32-bit)](https://github.com/AXVII-X/Dock-Pro/releases/download/v1.4.1/Doc-Pro-v1.4.1-armeabi-v7a.apk)
           
-          **Notes:** Search requires extractable text; scanned PDFs require OCR (not included). On older Android versions highlight positions may be approximate. Camera scan captures images, without automatic crop or OCR. Split exports one selected range per file. Compression rasterizes pages and may remove selectable text, links, forms or annotations; if it cannot reduce size, it copies the original. Page imports may not preserve interactive forms, annotations, outlines or signatures. Samsung Notes and legacy PPT remain experimental. Word/PowerPoint layout fidelity is limited. This is a debug-signed preview, not production-signed; runtime/device testing is pending. A fresh install may be required when signatures differ.
+          **Notes:** Search requires extractable text; scanned PDFs require OCR (not included). On older Android versions highlight positions may be approximate. Camera scan captures images, without automatic crop or OCR. Split exports one selected range per file. Compression rasterizes pages and may remove selectable text, links, forms or annotations; if it cannot reduce size, it copies the original. Page imports may not preserve interactive forms, annotations, outlines or signatures. Samsung Notes and legacy PPT remain experimental. Word/PowerPoint layout fidelity is limited. This is a debug-signed preview, not production-signed; runtime/device testing (including Android 17) is pending. A fresh install may be required when signatures differ.
 
           **Open source components:** PDFBox-Android (Apache 2.0) and AndroidX Core (Apache 2.0), with their upstream dependencies.
           NOTES
-          if ! gh release view v1.4 >/dev/null 2>&1; then
-            gh release create v1.4 --target "$GITHUB_SHA" --title "Doc Pro 1.4 (ARM64 & ARM32)" --notes-file "$RUNNER_TEMP/docpro-v14-notes.md"
+          if ! gh release view v1.4.1 >/dev/null 2>&1; then
+            gh release create v1.4.1 --target "$GITHUB_SHA" --title "Doc Pro 1.4.1 (ARM64 & ARM32)" --notes-file "$RUNNER_TEMP/docpro-v141-notes.md"
           fi
-          before="$(gh api repos/$GH_REPO/releases/tags/v1.4 | jq -c '[.assets[] | {id,name,size,digest}]')"
+          before="$(gh api repos/$GH_REPO/releases/tags/v1.4.1 | jq -c '[.assets[] | {id,name,size,digest}]')"
           names="$(jq -r '.[].name' <<< "$before")"
-          for file in Doc-Pro-v1.4-arm64-v8a.apk Doc-Pro-v1.4-arm64-v8a.apk.sha256 Doc-Pro-v1.4-armeabi-v7a.apk Doc-Pro-v1.4-armeabi-v7a.apk.sha256; do
+          for file in Doc-Pro-v1.4.1-arm64-v8a.apk Doc-Pro-v1.4.1-arm64-v8a.apk.sha256 Doc-Pro-v1.4.1-armeabi-v7a.apk Doc-Pro-v1.4.1-armeabi-v7a.apk.sha256; do
             if grep -Fxq "$file" <<< "$names"; then
               echo "Preserving existing release asset: $file"
             else
-              gh release upload v1.4 "$file"
+              gh release upload v1.4.1 "$file"
             fi
           done
-          gh release edit v1.4 --title "Doc Pro 1.4 (ARM64 & ARM32)" --notes-file "$RUNNER_TEMP/docpro-v14-notes.md"
-          after="$(gh api repos/$GH_REPO/releases/tags/v1.4 | jq -c '[.assets[] | {id,name,size,digest}]')"
+          gh release edit v1.4.1 --title "Doc Pro 1.4.1 (ARM64 & ARM32)" --notes-file "$RUNNER_TEMP/docpro-v141-notes.md"
+          after="$(gh api repos/$GH_REPO/releases/tags/v1.4.1 | jq -c '[.assets[] | {id,name,size,digest}]')"
           jq -e --argjson old "$before" --argjson new "$after" -n 'all($old[]; . as $asset | any($new[]; . == $asset))'
           echo "Existing release assets preserved."
 

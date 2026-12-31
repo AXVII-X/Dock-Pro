@@ -87,7 +87,7 @@ final class PdfSearch {
                             char c=s.charAt(i);
                             text.append(Character.isWhitespace(c)?' ':c);positions.add(b);
                         }
-                        if(text.length()>2000000)throw new IOException("A page contains too much text to search safely.");
+                        if(text.length()>250000)throw new IOException("A page contains too much text to search safely.");
                     }
                 }
                 @Override protected void endPage(PDPage p) throws IOException{

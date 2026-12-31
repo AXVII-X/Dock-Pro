@@ -41,13 +41,13 @@ final class PdfMaker {
         if(Build.VERSION.SDK_INT>=28){
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file),(decoder,info,source)->{
                 int w=info.getSize().getWidth(),h=info.getSize().getHeight();
-                float scale=Math.min(1f,2300f/Math.max(w,h));decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+                float scale=BitmapBudget.scale(w,h,1f,2300);decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
             });
         }
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getAbsolutePath(),opts);
         if(opts.outWidth<1||opts.outHeight<1)throw new IOException("Unsupported image.");
-        opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>2300)opts.inSampleSize*=2;
+        opts.inSampleSize=1;while(1f/opts.inSampleSize>BitmapBudget.scale(opts.outWidth,opts.outHeight,1f,2300))opts.inSampleSize*=2;
         opts.inJustDecodeBounds=false;opts.inPreferredConfig=Bitmap.Config.ARGB_8888;Bitmap b=BitmapFactory.decodeFile(file.getAbsolutePath(),opts);
         if(b==null)throw new IOException("Cannot decode image.");
         int orientation=1;try{orientation=new ExifInterface(file.getAbsolutePath()).getAttributeInt(ExifInterface.TAG_ORIENTATION,1);}catch(IOException ignored){}
@@ -134,7 +134,7 @@ final class PdfMaker {
                 for(int i=0;i<total;i++){
                     checkInterrupted();progress.update("Compressing "+(i+1)+" / "+total);
                     try(PdfRenderer.Page original=renderer.openPage(i)){
-                        float scale=Math.min(2f,max/(float)Math.max(original.getWidth(),original.getHeight()));
+                        float scale=BitmapBudget.scale(original.getWidth(),original.getHeight(),2f,max);
                         Bitmap bitmap=Bitmap.createBitmap(Math.max(1,Math.round(original.getWidth()*scale)),Math.max(1,Math.round(original.getHeight()*scale)),Bitmap.Config.ARGB_8888);
                         try{
                             bitmap.eraseColor(Color.WHITE);original.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT);

@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
     private void addControl(LinearLayout bar,TextView b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(dp(3),0,dp(3),0);bar.addView(b,p);}
     private void layout(){
         root=column();root.setBackgroundColor(bg);
-        // Target 36 edge-to-edge: keep controls inside safe system-bar insets.
+        // Target 37 edge-to-edge: keep controls inside safe system-bar insets.
         root.setOnApplyWindowInsetsListener((v,in)->{
             if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());android.graphics.Insets ime=in.getInsets(WindowInsets.Type.ime());v.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,ime.bottom));}
             else v.setPadding(0,0,0,0);
@@ -470,7 +470,7 @@ public final class MainActivity extends Activity {
         worker.execute(()->{
             Bitmap bm=null;
             try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer renderer=new PdfRenderer(fd);PdfRenderer.Page p=renderer.openPage(index)){
-                float scale=Math.min(4f,3200f/Math.max(p.getWidth(),p.getHeight()));int w=Math.max(1,Math.round(p.getWidth()*scale)),h=Math.max(1,Math.round(p.getHeight()*scale));
+                float scale=BitmapBudget.scale(p.getWidth(),p.getHeight(),4f,3200);int w=Math.max(1,Math.round(p.getWidth()*scale)),h=Math.max(1,Math.round(p.getHeight()*scale));
                 bm=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);bm.eraseColor(Color.WHITE);p.render(bm,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                 Bitmap result=bm;
                 runOnUiThread(()->{if(stale(token)){result.recycle();return;}if(pdf==null){pdf=new PdfCanvas(this,this::go);pdf.background(surface2);content.addView(pdf,0,new FrameLayout.LayoutParams(-1,-1));}pdf.page(result);shownPdfPage=index;updatePdfHighlights();pdf.night(pdfNight);pdf.lock(zoomLock);busy.setVisibility(View.GONE);Item i=findItem(currentUri);if(i!=null){i.page=index;saveItems();}});

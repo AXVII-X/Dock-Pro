@@ -1,5 +1,9 @@
 # Doc Pro
-An original offline-first Android document reader, designed for Android. Version 1.4 (source project).
+An original offline-first Android document reader, designed for Android. Version 1.4.1 (source project).
+
+## What's new in 1.4.1
+- Android 17 target (API 37); Android 8.0+ minimum retained.
+- Memory-aware bitmap sizing for PDF viewer, image creation and compression. Android 17 runtime testing is still pending.
 
 ## What's new in 1.4
 - Find in PDF with match highlighting, count and previous/next results. Android 15+ uses the system search API; older Android uses PDFBox text extraction and approximate bounds. Scanned/image-only pages require OCR (not included). Search depends on the PDF's text encoding.
@@ -25,18 +29,18 @@ PDFBox-Android 2.0.27.0 ([source and Apache-2.0 license](https://github.com/TomR
 This is a standalone original implementation, not a modified copy of the provided PDF Reader Pro APK. It contains no bytecode or resources extracted from the uploaded APK.
 
 ## Build for Android
-Requires JDK 17, Android SDK 36, Android NDK 27.3.13750724 and Gradle 8.11.1; Android Gradle Plugin 8.10.1. The app uses PDFBox-Android and AndroidX Core for offline PDF tools and camera file sharing. Its small native ABI-check library supports ARM64-v8a (64-bit) and armeabi-v7a (32-bit), with separate APKs. The NDK build uses 16 KB ELF alignment. It targets API 36 and has minSdk 26.
+Requires JDK 17, Android SDK 37, Android NDK 27.3.13750724 and Gradle 9.3.1; Android Gradle Plugin 9.1.1. The app uses PDFBox-Android and AndroidX Core for offline PDF tools and camera file sharing. Its small native ABI-check library supports ARM64-v8a (64-bit) and armeabi-v7a (32-bit), with separate APKs. The NDK build uses 16 KB ELF alignment. It targets API 37 and has minSdk 26.
 
 ### Android Studio
 1. Unzip the archive, open the folder containing settings.gradle in Android Studio.
-2. Select a compatible Gradle installation (8.11.1) and JDK 17. Allow Gradle sync to download the required Android Gradle Plugin, SDK and NDK.
+2. Select a compatible Gradle installation (9.3.1) and JDK 17. Allow Gradle sync to download the required Android Gradle Plugin, SDK and NDK.
 3. Use **Build > Build App Bundle(s) / APK(s) > Build APK(s)** (the wording can vary by Studio version), or run `gradle :app:assembleDebug -PdocProAbi=arm64-v8a` for 64-bit or `gradle :app:assembleDebug -PdocProAbi=armeabi-v7a` for 32-bit.
 4. Find `app/build/outputs/apk/debug/app-debug.apk` and install it on your phone.
 
 ### GitHub Actions (no local Android Studio required)
 1. Create a repository (private is fine). Upload the project contents so that `settings.gradle` and `.github/workflows/build-apk.yml` sit at the repository root, not inside an extra folder. On a PC, Git can upload hidden directories.
 2. Open the repository's Actions tab, select **Build Doc Pro**, and run the workflow. A push to the main branch also starts the workflow.
-3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.4-ARM-APKs**. Unzip it to get the separate ARM64-v8a and armeabi-v7a debug APKs, or download it from the published GitHub Release after CI succeeds.
+3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.4.1-ARM-APKs**. Unzip it to get the separate ARM64-v8a and armeabi-v7a debug APKs, or download it from the published GitHub Release after CI succeeds.
 4. Allow Android installation from the app that opens the APK if prompted. Disable that permission afterward if you don't usually sideload.
 5. For distribution on Google Play, build a signed release Android App Bundle with both ARM ABIs; use your own protected upload key; do not distribute credentials. Debug signing generated on a new CI runner may not match earlier debug builds, so later debug APKs can require reinstalling.
 
