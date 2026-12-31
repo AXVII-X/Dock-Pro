@@ -1,0 +1,49 @@
+name: Update Doc Pro release screenshots
+on:
+  push:
+    branches: [release-media]
+permissions:
+  contents: write
+jobs:
+  release-notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Update v1.0 release notes without replacing the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/doc-pro-release.md <<EOF
+          ## Doc Pro v1.0 — by AXVII
+
+          A clean, lightweight, offline Android document reader.
+
+          ### What's new
+          - Initial release with a modern light/dark interface.
+          - PDF reader with page navigation, pinch-to-zoom, zoom lock, fit-to-page and night reading.
+          - DOC and DOCX read-only document previews, plus TXT support.
+          - Experimental Samsung Notes (.sdoc / .sdocx) text and image previews.
+          - Recent documents, favourites, file type filters and quick search.
+          - No ads, trackers or internet permission.
+
+          ### Build information
+          - Architecture: **ARM64-v8a only**
+          - Android 8.0+ (API 26+)
+          - 16 KB native page alignment verified during CI
+          - Debug-signed preview; exact Word layout and full Samsung Notes handwriting rendering are not supported.
+
+          ### Screenshots
+          <p>
+            <img src="https://raw.githubusercontent.com/AXVII-X/Dock-Pro/$GITHUB_SHA/screenshots/home-dark.webp" width="220" alt="Doc Pro dark home screen"/>
+            <img src="https://raw.githubusercontent.com/AXVII-X/Dock-Pro/$GITHUB_SHA/screenshots/recent-documents.webp" width="220" alt="Recent documents library"/>
+            <img src="https://raw.githubusercontent.com/AXVII-X/Dock-Pro/$GITHUB_SHA/screenshots/pdf-reader.webp" width="220" alt="PDF reader"/>
+          </p>
+
+          ### Download
+          Download the ARM64 APK from the Assets section below.
+
+          **By AXVII**
+          EOF
+          gh release edit v1.0 --repo "$GITHUB_REPOSITORY" --notes-file /tmp/doc-pro-release.md
+          gh release view v1.0 --repo "$GITHUB_REPOSITORY" --json url,assets
