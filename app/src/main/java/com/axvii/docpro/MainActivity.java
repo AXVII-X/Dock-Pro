@@ -21,6 +21,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends Activity {
+    static { System.loadLibrary("docpro_abi"); }
     private static final int PICK=11, MAX_RECENT=40;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;

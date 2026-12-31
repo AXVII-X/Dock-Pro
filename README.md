@@ -13,18 +13,18 @@ An original offline-first Android document reader, designed for Android. Version
 This is a standalone original implementation, not a modified copy of the provided PDF Reader Pro APK. It contains no bytecode or resources extracted from the uploaded APK.
 
 ## Build for Android
-Requires JDK 17, Android SDK 35 and Gradle 8.11.1; Android Gradle Plugin 8.9.2. The app has no runtime third-party libraries. It targets API 35 and has minSdk 26.
+Requires JDK 17, Android SDK 35, Android NDK 27.3.13750724 and Gradle 8.11.1; Android Gradle Plugin 8.9.2. The app has no runtime third-party libraries. Its small native ABI-check library restricts installation to ARM64-v8a. The NDK build uses 16 KB ELF alignment. It targets API 35 and has minSdk 26.
 
 ### Android Studio
 1. Unzip the archive, open the folder containing settings.gradle in Android Studio.
-2. Select a compatible Gradle installation (8.11.1) and JDK 17. Allow Gradle sync to download the required Android Gradle Plugin and SDK.
+2. Select a compatible Gradle installation (8.11.1) and JDK 17. Allow Gradle sync to download the required Android Gradle Plugin, SDK and NDK.
 3. Use **Build > Build App Bundle(s) / APK(s) > Build APK(s)** (the wording can vary by Studio version), or run `gradle :app:assembleDebug`.
 4. Find `app/build/outputs/apk/debug/app-debug.apk` and install it on your phone.
 
 ### GitHub Actions (no local Android Studio required)
 1. Create a repository (private is fine). Upload the project contents so that `settings.gradle` and `.github/workflows/build-apk.yml` sit at the repository root, not inside an extra folder. On a PC, Git can upload hidden directories.
 2. Open the repository's Actions tab, select **Build Doc Pro**, and run the workflow. A push to the main branch also starts the workflow.
-3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.0-APK**. Unzip the artifact to get the installable debug APK.
+3. When the workflow succeeds, open the run and download the artifact **Doc-Pro-1.0-ARM64-APK**. Unzip the artifact to get the ARM64-v8a debug APK, or download it from the published GitHub Release after CI succeeds.
 4. Allow Android installation from the app that opens the APK if prompted. Disable that permission afterward if you don't usually sideload.
 5. For a production release or stable updates, build a release APK signed with your own protected signing key; do not distribute credentials. Debug signing generated on a new CI runner may not match earlier debug builds, so later debug APKs can require reinstalling.
 
