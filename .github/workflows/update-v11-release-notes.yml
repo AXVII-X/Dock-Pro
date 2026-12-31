@@ -1,0 +1,65 @@
+name: Update v1.1 release notes
+on:
+  push:
+    branches: [release-notes-v1.1]
+    paths: ['.github/workflows/update-v11-release-notes.yml']
+permissions:
+  contents: read
+jobs:
+  update-notes:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Edit only the existing release description
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(gh api repos/$GH_REPO/releases/tags/v1.1)"
+          [[ "$(jq -r .id <<< "$before")" == "504822959" ]]
+          cat > "$RUNNER_TEMP/docpro-v11-notes.md" <<'NOTES'
+          # Doc Pro v1.1 — By AXVII
+          
+          A lightweight, modern, offline document reader for Android. No ads or analytics SDKs.
+          
+          ## Supported file formats
+          
+          | Format | Reading support |
+          | --- | --- |
+          | PDF | Native PDF rendering, zoom, page navigation and night reading |
+          | DOC / DOCX | Read-only Word text preview; DOCX basic formatting, tables and embedded bitmap previews |
+          | PPT / PPTX | PPTX slide-by-slide text and compatible images; legacy PPT experimental text extraction |
+          | SDOC / SDOCX | Experimental Samsung Notes text and embedded image preview |
+          | TXT | UTF-8 plain text, including Bengali Unicode |
+          
+          ## What's new in v1.1
+          
+          - Redesigned compact frosted-glass PDF toolbar
+          - Icon-based previous/next, zoom, fit, zoom lock and night mode controls
+          - Page slider and quick page jump
+          - PowerPoint support and a new Slides filter
+          - Light and dark themes, recent documents and favourites
+          
+          ## Build and compatibility
+          
+          - Android 8.0+ (API 26)
+          - ARM64-v8a only
+          - 16 KB page-size alignment verified
+          - Debug-signed preview; GitHub Actions build, parser tests and APK signature verification passed
+          
+          ## Download
+          
+          [**Doc Pro v1.1 APK — ARM64-v8a**](https://github.com/AXVII-X/Dock-Pro/releases/download/v1.1/Doc-Pro-v1.1-arm64-v8a.apk)
+          
+          [GitHub Repository](https://github.com/AXVII-X/Dock-Pro)
+          
+          **Notes:** Samsung Notes and legacy PPT support are experimental. PowerPoint animations, charts and original layouts are not fully reproduced. Word previews are not exact page layouts. The new Android UI has not yet been tested on a physical device. If updating from v1.0 fails due to a different debug signature, a fresh install may be needed; uninstalling clears the app's local settings and recents.
+          NOTES
+          gh release edit v1.1 --notes-file "$RUNNER_TEMP/docpro-v11-notes.md"
+          after="$(gh api repos/$GH_REPO/releases/tags/v1.1)"
+          [[ "$(jq -c '[.assets[] | {id,name,size,digest}]' <<< "$before")" == "$(jq -c '[.assets[] | {id,name,size,digest}]' <<< "$after")" ]]
+          [[ "$(jq -r .body <<< "$after")" == "$(cat "$RUNNER_TEMP/docpro-v11-notes.md")" ]]
+          echo "Verified updated release notes and unchanged release assets."
