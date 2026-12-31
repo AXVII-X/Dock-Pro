@@ -8,6 +8,9 @@ import android.view.*;
 final class PdfCanvas extends View {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private Bitmap bitmap;
+    private java.util.List<PdfSearch.Hit> highlights=java.util.Collections.emptyList();
+    private PdfSearch.Hit activeHighlight;
+    void highlights(java.util.List<PdfSearch.Hit> hits,PdfSearch.Hit active){highlights=hits;activeHighlight=active;invalidate();}
     private float zoom=1,x,y,base=1,lastX,lastY,startX,startY;private boolean scaled,locked,night;
     private int bg=0xffe6e8ef;
     private final ScaleGestureDetector pinch;private final GestureDetector gestures;
@@ -51,6 +54,14 @@ final class PdfCanvas extends View {
         float l=(getWidth()-w)/2+x,t=(getHeight()-h)/2+y;
         if(night){float[] invert={-1,0,0,0,255,0,-1,0,0,255,0,0,-1,0,255,0,0,0,1,0};paint.setColorFilter(new ColorMatrixColorFilter(invert));}else paint.setColorFilter(null);
         c.drawBitmap(bitmap,null,new RectF(l,t,l+w,t+h),paint);
+        if(!highlights.isEmpty()){
+            c.save();c.clipRect(l,t,l+w,t+h);paint.setColorFilter(null);
+            for(PdfSearch.Hit hit:highlights){
+                paint.setColor(hit==activeHighlight?0xaaFF9800:0x88FFDE43);
+                for(RectF b:hit.bounds)c.drawRect(l+b.left*w,t+b.top*h,l+b.right*w,t+b.bottom*h,paint);
+            }
+            paint.setColor(Color.WHITE);c.restore();
+        }
     }
     @Override public boolean onTouchEvent(MotionEvent e){
         if(bitmap==null)return true;gestures.onTouchEvent(e);pinch.onTouchEvent(e);
@@ -70,3 +81,4 @@ final class PdfCanvas extends View {
     }
     @Override public boolean performClick(){super.performClick();return true;}
 }
+

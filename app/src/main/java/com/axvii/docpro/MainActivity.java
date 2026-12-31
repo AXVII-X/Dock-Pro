@@ -50,12 +50,19 @@ public final class MainActivity extends Activity {
     private LinearLayout root,list;private FrameLayout content;
     private PdfCanvas pdf;private WebView web;private TextView titleLabel;private ReaderToolbar toolbar;private ProgressBar busy;
     private int bg,surface,surface2,ink,muted,accent,accentSoft,border;
+    private volatile int searchGeneration;
+    private LinearLayout pdfSearchPanel;
+    private EditText pdfSearchInput;
+    private TextView pdfSearchStatus,pdfSearchPrev,pdfSearchNext;
+    private List<PdfSearch.Hit> pdfHits=Collections.emptyList();
+    private int activeHit=-1,shownPdfPage=-1;
+    private boolean pdfSearchLimited;
     private static class Item{
         String uri,name,kind;long opened;boolean favorite;int page;
         Item(String u,String n,String k,long t,boolean f,int p){uri=u;name=n;kind=k;opened=t;favorite=f;page=p;}
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);prefs=getSharedPreferences("docpro",MODE_PRIVATE);
+        super.onCreate(state);com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplicationContext());prefs=getSharedPreferences("docpro",MODE_PRIVATE);
         File[] leftover=getCacheDir().listFiles((dir,n)->n.startsWith("document-"));if(leftover!=null)for(File tmp:leftover)tmp.delete();
         dark=prefs.getBoolean("dark",(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
         pdfNight=prefs.getBoolean("pdfNight",false);loadItems();loadFolders();
@@ -153,9 +160,9 @@ public final class MainActivity extends Activity {
     private void addControl(LinearLayout bar,TextView b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(dp(3),0,dp(3),0);bar.addView(b,p);}
     private void layout(){
         root=column();root.setBackgroundColor(bg);
-        // Target 35 edge-to-edge: keep controls inside safe system-bar insets.
+        // Target 36 edge-to-edge: keep controls inside safe system-bar insets.
         root.setOnApplyWindowInsetsListener((v,in)->{
-            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);}
+            if(android.os.Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());android.graphics.Insets ime=in.getInsets(WindowInsets.Type.ime());v.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,ime.bottom));}
             else v.setPadding(0,0,0,0);
             return in;
         });
@@ -270,6 +277,8 @@ public final class MainActivity extends Activity {
         ScrollView library=new ScrollView(this);library.setFillViewport(true);library.setVerticalScrollBarEnabled(false);
         LinearLayout main=column();padding(main,20,4,20,14);library.addView(main,new ScrollView.LayoutParams(-1,-2));root.addView(library,new LinearLayout.LayoutParams(-1,0,1));
         TextView open=text("＋   Open a document",17,0xffffffff,true);open.setGravity(Gravity.CENTER);open.setBackground(shape(0xff4559dc,20));padding(open,14,20,14,20);open.setOnClickListener(v->pick());main.addView(open,new LinearLayout.LayoutParams(-1,dp(62)));
+        gap(main,8);TextView tools=control("PDF Tools   ·   Create & edit   ›",false,()->startActivity(new Intent(this,PdfToolsActivity.class)));
+        tools.setBackground(glassTile(false));main.addView(tools,new LinearLayout.LayoutParams(-1,dp(52)));
         gap(main,14);EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(ink);search.setHintTextColor(muted);search.setHint("Search recent documents");search.setBackground(outlined(surface,17));padding(search,16,6,16,6);search.setText(query);main.addView(search,new LinearLayout.LayoutParams(-1,dp(54)));
         gap(main,12);
         LinearLayout formatHead=row();padding(formatHead,14,8,14,8);formatHead.setBackground(glassTile(false));formatHead.setMinimumHeight(dp(56));
@@ -435,7 +444,11 @@ public final class MainActivity extends Activity {
         theme();layout();
         LinearLayout head=row();padding(head,10,8,10,8);head.addView(control("‹",false,this::returnHome));
         LinearLayout titleCol=column();padding(titleCol,10,0,4,0);titleLabel=text(currentName,16,ink,true);titleLabel.setSingleLine();titleLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);titleCol.addView(titleLabel);titleCol.addView(text(currentFormat.toUpperCase(Locale.ROOT)+"  ·  Read only",12,muted,false));head.addView(titleCol,new LinearLayout.LayoutParams(0,-2,1));
+        if(currentFormat.equals("pdf")){
+            TextView searchButton=control("Find",false,this::togglePdfSearch);searchButton.setTextSize(14);searchButton.setContentDescription("Find in PDF");head.addView(searchButton,new LinearLayout.LayoutParams(dp(68),dp(48)));
+        }
         head.addView(control("⋯",false,this::readerMenu));root.addView(head);
+        if(currentFormat.equals("pdf"))buildPdfSearchPanel();
         content=new FrameLayout(this);content.setBackgroundColor(surface2);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         busy=new ProgressBar(this);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER);content.addView(busy,bp);
         if(currentFormat.equals("pdf")){
@@ -460,14 +473,14 @@ public final class MainActivity extends Activity {
                 float scale=Math.min(4f,3200f/Math.max(p.getWidth(),p.getHeight()));int w=Math.max(1,Math.round(p.getWidth()*scale)),h=Math.max(1,Math.round(p.getHeight()*scale));
                 bm=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);bm.eraseColor(Color.WHITE);p.render(bm,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                 Bitmap result=bm;
-                runOnUiThread(()->{if(stale(token)){result.recycle();return;}if(pdf==null){pdf=new PdfCanvas(this,this::go);pdf.background(surface2);content.addView(pdf,0,new FrameLayout.LayoutParams(-1,-1));}pdf.page(result);pdf.night(pdfNight);pdf.lock(zoomLock);busy.setVisibility(View.GONE);Item i=findItem(currentUri);if(i!=null){i.page=index;saveItems();}});
+                runOnUiThread(()->{if(stale(token)){result.recycle();return;}if(pdf==null){pdf=new PdfCanvas(this,this::go);pdf.background(surface2);content.addView(pdf,0,new FrameLayout.LayoutParams(-1,-1));}pdf.page(result);shownPdfPage=index;updatePdfHighlights();pdf.night(pdfNight);pdf.lock(zoomLock);busy.setVisibility(View.GONE);Item i=findItem(currentUri);if(i!=null){i.page=index;saveItems();}});
             }catch(Exception|OutOfMemoryError e){if(bm!=null&&!bm.isRecycled())bm.recycle();String message=e.getMessage();runOnUiThread(()->{if(!stale(token))error(message==null?"Cannot render PDF.":message);});}
         });
     }
     private void selectPage(int index){
         if(total>0&&index>=0&&index<total){
             if(index!=page){page=index;renderPage();}
-            else if(toolbar!=null)toolbar.setPage(page,total);
+            else if(toolbar!=null){toolbar.setPage(page,total);updatePdfHighlights();}
         }
     }
     private void go(int delta){selectPage(page+delta);}
@@ -484,6 +497,66 @@ public final class MainActivity extends Activity {
     }
     private void font(int d){if(web==null)return;int size=Math.max(70,Math.min(200,web.getSettings().getTextZoom()+d));web.getSettings().setTextZoom(size);prefs.edit().putInt("textZoom",size).apply();}
     private void findInText(){if(web==null)return;EditText e=new EditText(this);e.setTextColor(ink);e.setHintTextColor(muted);e.setSingleLine();e.setHint("Text to find");dialog().setTitle("Find in document").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Find",(d,w)->{String q=e.getText().toString();if(q.isEmpty())return;web.setFindListener((active,count,done)->{if(done)toast(count+" matches");});web.findAllAsync(q);dialog().setTitle("Find: "+q).setItems(new String[]{"Next match","Previous match","Clear search"},(x,i)->{if(web==null)return;if(i==2)web.clearMatches();else web.findNext(i==0);}).setPositiveButton("Close",null).show();}).show();}
+    private void buildPdfSearchPanel(){
+        pdfSearchPanel=column();padding(pdfSearchPanel,10,4,10,8);pdfSearchPanel.setBackground(glassTile(false));
+        LinearLayout inputRow=row();
+        pdfSearchInput=new EditText(this);pdfSearchInput.setSingleLine(true);pdfSearchInput.setTextColor(ink);pdfSearchInput.setHintTextColor(muted);pdfSearchInput.setHint("Find in PDF");pdfSearchInput.setTextSize(15);
+        pdfSearchInput.setBackground(outlined(surface,14));padding(pdfSearchInput,12,4,12,4);
+        pdfSearchInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        pdfSearchInput.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH){startPdfSearch();return true;}return false;});
+        inputRow.addView(pdfSearchInput,new LinearLayout.LayoutParams(0,dp(48),1));addControl(inputRow,control("Find",true,this::startPdfSearch));addControl(inputRow,control("×",false,this::closePdfSearch));pdfSearchPanel.addView(inputRow);
+        LinearLayout results=row();pdfSearchStatus=text("Enter a keyword",12,muted,false);padding(pdfSearchStatus,4,0,4,0);results.addView(pdfSearchStatus,new LinearLayout.LayoutParams(0,-2,1));
+        pdfSearchPrev=control("‹",false,()->stepPdfHit(-1));pdfSearchPrev.setContentDescription("Previous search result");results.addView(pdfSearchPrev,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        pdfSearchNext=control("›",false,()->stepPdfHit(1));pdfSearchNext.setContentDescription("Next search result");results.addView(pdfSearchNext,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        pdfSearchPanel.addView(results);pdfSearchPanel.setVisibility(View.GONE);root.addView(pdfSearchPanel);
+    }
+    private void togglePdfSearch(){
+        if(pdfSearchPanel==null)return;
+        if(pdfSearchPanel.getVisibility()==View.VISIBLE){closePdfSearch();return;}
+        pdfSearchPanel.setVisibility(View.VISIBLE);pdfSearchInput.requestFocus();
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(pdfSearchInput,InputMethodManager.SHOW_IMPLICIT);
+    }
+    private void closePdfSearch(){
+        searchGeneration++;pdfHits=Collections.emptyList();activeHit=-1;pdfSearchLimited=false;
+        if(pdfSearchPanel!=null){pdfSearchPanel.setVisibility(View.GONE);((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pdfSearchInput.getWindowToken(),0);pdfSearchInput.setText("");pdfSearchStatus.setText("Enter a keyword");}
+        updatePdfHighlights();
+    }
+    private void startPdfSearch(){
+        if(currentFile==null||total==0){toast("Wait for the PDF to open.");return;}
+        String query=pdfSearchInput.getText().toString().trim();if(query.isEmpty()){toast("Enter a keyword.");return;}
+        if(query.length()>256){toast("Use a shorter keyword.");return;}
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pdfSearchInput.getWindowToken(),0);
+        final int token=++searchGeneration;final File file=currentFile;
+        pdfHits=Collections.emptyList();activeHit=-1;updatePdfHighlights();pdfSearchStatus.setText("Searching PDF…");
+        worker.execute(()->{
+            try{
+                PdfSearch.Results found=PdfSearch.find(file,query,()->token!=searchGeneration||Thread.currentThread().isInterrupted());
+                runOnUiThread(()->{
+                    if(token!=searchGeneration||currentFile!=file||!reading||disposed)return;
+                    pdfHits=found.hits;pdfSearchLimited=found.limited;
+                    if(pdfHits.isEmpty()){pdfSearchStatus.setText("No matches · scanned pages need OCR");return;}
+                    activeHit=0;for(int i=0;i<pdfHits.size();i++)if(pdfHits.get(i).page>=page){activeHit=i;break;}
+                    showPdfHit();
+                });
+            }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(token==searchGeneration&&currentFile==file&&reading&&!disposed)pdfSearchStatus.setText("Search unavailable for this PDF");});}
+        });
+    }
+    private void stepPdfHit(int change){
+        if(pdfHits.isEmpty())return;
+        activeHit=(activeHit+change+pdfHits.size())%pdfHits.size();showPdfHit();
+    }
+    private void showPdfHit(){
+        if(activeHit<0||activeHit>=pdfHits.size())return;
+        PdfSearch.Hit hit=pdfHits.get(activeHit);
+        pdfSearchStatus.setText((activeHit+1)+" / "+pdfHits.size()+(pdfSearchLimited?"+":"")+"  ·  Page "+(hit.page+1));
+        selectPage(hit.page);
+    }
+    private void updatePdfHighlights(){
+        if(pdf==null)return;
+        List<PdfSearch.Hit> onPage=new ArrayList<>();
+        for(PdfSearch.Hit hit:pdfHits)if(hit.page==shownPdfPage)onPage.add(hit);
+        pdf.highlights(onPage,activeHit>=0&&activeHit<pdfHits.size()?pdfHits.get(activeHit):null);
+    }
     private void readerMenu(){
         Item i=findItem(currentUri);String favorite=i!=null&&i.favorite?"Remove favourite":"Add favourite";
         dialog().setTitle("Document tools").setItems(new String[]{favorite,"Open another document","Return to library"},(d,k)->{if(k==0){if(i!=null){i.favorite=!i.favorite;saveItems();toast(i.favorite?"Added to favourites":"Removed from favourites");}}else if(k==1)pick();else returnHome();}).show();
@@ -492,10 +565,11 @@ public final class MainActivity extends Activity {
     private AlertDialog.Builder dialog(){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private void abandon(){
-        generation++;toolbar=null;if(pdf!=null){pdf.close();pdf=null;}if(web!=null){web.destroy();web=null;}
+        generation++;searchGeneration++;pdfHits=Collections.emptyList();activeHit=-1;shownPdfPage=-1;pdfSearchPanel=null;toolbar=null;if(pdf!=null){pdf.close();pdf=null;}if(web!=null){web.destroy();web=null;}
         File old=currentFile;currentFile=null;if(old!=null)worker.execute(old::delete);
     }
     private void returnHome(){abandon();currentUri=null;if(activeGroup!=null)showCategory(activeGroup,false);else showHome();}
     @Override public void onBackPressed(){if(reading)returnHome();else if(activeGroup!=null)showHome();else super.onBackPressed();}
     @Override protected void onDestroy(){disposed=true;abandon();worker.shutdown();indexWorker.shutdownNow();super.onDestroy();}
 }
+
