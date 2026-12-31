@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
         }
     }
     private LinearLayout groupRow(FileGroup group){
-        LinearLayout cell=row();padding(cell,14,8,14,8);cell.setBackground(glassTile(false));cell.setMinHeight(dp(54));
+        LinearLayout cell=row();padding(cell,14,8,14,8);cell.setBackground(glassTile(false));cell.setMinimumHeight(dp(54));
         cell.addView(new FolderGlyph(groupColor(group)),new LinearLayout.LayoutParams(dp(30),dp(30)));
         TextView label=text(group.label,15,ink,true);padding(label,12,0,4,0);label.setSingleLine(true);
         cell.addView(label,new LinearLayout.LayoutParams(0,-2,1));
@@ -272,7 +272,7 @@ public final class MainActivity extends Activity {
         TextView open=text("＋   Open a document",17,0xffffffff,true);open.setGravity(Gravity.CENTER);open.setBackground(shape(0xff4559dc,20));padding(open,14,20,14,20);open.setOnClickListener(v->pick());main.addView(open,new LinearLayout.LayoutParams(-1,dp(62)));
         gap(main,14);EditText search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(ink);search.setHintTextColor(muted);search.setHint("Search recent documents");search.setBackground(outlined(surface,17));padding(search,16,6,16,6);search.setText(query);main.addView(search,new LinearLayout.LayoutParams(-1,dp(54)));
         gap(main,12);
-        LinearLayout formatHead=row();padding(formatHead,14,8,14,8);formatHead.setBackground(glassTile(false));formatHead.setMinHeight(dp(56));
+        LinearLayout formatHead=row();padding(formatHead,14,8,14,8);formatHead.setBackground(glassTile(false));formatHead.setMinimumHeight(dp(56));
         formatHead.addView(new FolderGlyph(accent),new LinearLayout.LayoutParams(dp(30),dp(30)));
         TextView formatTitle=text("All File Formats",17,ink,true);padding(formatTitle,12,0,6,0);
         formatHead.addView(formatTitle,new LinearLayout.LayoutParams(0,-2,1));
